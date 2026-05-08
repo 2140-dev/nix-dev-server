@@ -1,8 +1,15 @@
-# Example to create a bios compatible gpt partition
 { lib, ... }:
+
+# Starting-point disko layout: GPT with EF02 BIOS boot + ESP, single LVM
+# volume group with ext4 root. Compatible with both EFI and BIOS systems
+# (matches the hetzner-ax102 preset's GRUB-removable bootloader).
+#
+# Adapt to your target hardware. See https://github.com/nix-community/disko/tree/master/example
+# for ZFS, btrfs, mirrored, and encrypted variants.
 {
   disko.devices = {
     disk.disk1 = {
+      # FIXME: set to the target disk on your hardware. Check with `lsblk`.
       device = lib.mkDefault "/dev/sda";
       type = "disk";
       content = {
@@ -34,21 +41,15 @@
         };
       };
     };
-    lvm_vg = {
-      pool = {
-        type = "lvm_vg";
-        lvs = {
-          root = {
-            size = "100%FREE";
-            content = {
-              type = "filesystem";
-              format = "ext4";
-              mountpoint = "/";
-              mountOptions = [
-                "defaults"
-              ];
-            };
-          };
+    lvm_vg.pool = {
+      type = "lvm_vg";
+      lvs.root = {
+        size = "100%FREE";
+        content = {
+          type = "filesystem";
+          format = "ext4";
+          mountpoint = "/";
+          mountOptions = [ "defaults" ];
         };
       };
     };

@@ -1,174 +1,153 @@
-# Bitcoin Core NixOS Dev configuration
+# nix-dev-server
 
-## Files
+Reusable NixOS modules and home-manager bundles for a bitcoin developer
+workstation. Curated dev tooling, sshd hardening, docker, keyd, YubiKey
+support, an opinionated nixvim/tmux/starship/git setup, and a
+cross-platform Bitcoin Core dev-shell.
 
-- `configuration.nix` - General system configuration
-- `disk-config.nix` - Disk layout
-- `flake.nix` - Flake configuration
-- `home-manager/home.nix` - Home manager setup
-- `vars.nix` - User-specific variables
+## Status
 
-## Quickstart
+Alpha. The public API may change.
 
-If you're familiar with nix deployment, this is the order of operations, otherwise see the more detailed [Setup](#setup) below:
+## What it provides
 
-1. Modify vars in `vars.nix`
-2. Create a suitable disko disk-config in `disk-config.nix`
-3. Deploy to a remote host with `nix-shell -p nixos-anywhere --run "nixos-anywhere --flake .#nixos <hostname>"`
-4. Login to remote host as the user and:
-   ```bash
-   git clone https://github.com/bitcoin/bitcoin ~/bitcoin
-   cd ~/setup
-   just setup ~/bitcoin
-   cd ~/bitcoin
-   ```
-5. A bitcoin dev shell will be loaded from `~/flakes/bitcoin` automatically on entering the `~/bitcoin` directory.
-6. Neovim (`nvim`) will be configured with LSPs, completion etc. automatically.
+- `nixosModules.default` — the "just works" entry point. Imports
+  home-manager and wires the developer user with the full
+  `homeManagerModules.default` bundle when the workstation preset is
+  enabled.
+- `nixosModules.workstation` — the bare workstation preset. Typed
+  options (`services.workstation.user`, `timeZone`, `locale`,
+  `extraPackages`), curated dev tools, sshd hardening, docker rootless,
+  keyd caps→esc, YubiKey support. No home-manager wiring.
+- `nixosModules.hetzner-ax102` — bootloader and `network-online`
+  workarounds for Hetzner AX102 bare metal.
+- `homeManagerModules.default` — composed bundle: nixvim + terminal
+  (tmux/starship/zoxide/direnv) + git, plus a few extra packages.
+- `homeManagerModules.{nixvim, terminal, git}` — individual tiers.
+- `devShells.<system>.bitcoin-core` — Bitcoin Core development
+  environment. Available on `x86_64-linux` and `aarch64-darwin`.
+- `templates.default` — workstation deployment scaffold.
+- `templates.bitcoin-core` — Bitcoin Core dev-shell scaffold (flake +
+  .envrc + justfile).
+- `lib.mkWorkstationVMTest` — VM-based smoke test against
+  `nixosModules.workstation`, parameterizable for downstream consumers.
 
-## Setup
+## Quick start
 
-You'll need `nix` installed locally, and it will need `nix-command` and
-`flakes` enabled. This can be achieved by adding the following to
-`/etc/nix/nix.conf`:
+Add `nix-dev-server` to your flake inputs:
 
-```bash
-$ sudoedit /etc/nix/nix.conf
-
-# add this line to the file
-experimental-features = nix-command flakes
+```nix
+inputs = {
+  nixpkgs.url    = "github:NixOS/nixpkgs/nixos-unstable";
+  disko.url      = "github:nix-community/disko";
+  disko.inputs.nixpkgs.follows = "nixpkgs";
+  nix-dev-server.url = "github:2140-dev/nix-dev-server";
+  nix-dev-server.inputs.nixpkgs.follows = "nixpkgs";
+};
 ```
 
-After adding this line, restart the `nix` daemon:
+Import `nixosModules.default` (and an env preset, if applicable):
 
-```bash
-# Linux
-sudo systemctl restart nix-daemon
-# MacOS
-sudo launchctl stop org.nixos.nix-daemon
-sudo launchctl start org.nixos.nix-daemon
+```nix
+{
+  imports = [
+    nix-dev-server.nixosModules.default
+    nix-dev-server.nixosModules.hetzner-ax102
+  ];
+
+  services.workstation = {
+    enable = true;
+    user = {
+      name = "alice";
+      sshKeys = [
+        "ssh-ed25519 AAAA... alice@laptop"
+      ];
+    };
+  };
+}
 ```
 
-## Usage
+That's the whole deployment: dev tools, sshd, docker, keyd, YubiKey,
+and the home-manager bundle (nixvim + tmux/starship + git) wired for
+`alice`.
 
-1. Modify the following lines in `vars.nix` to your own values, e.g.:
+A working scaffold with FIXME markers is available via:
 
-   ```nix
-   username = "will";
-   sshKey = "ssh-ed25519 <sshkey> email@address.com";
-   ```
+```
+nix flake init -t github:2140-dev/nix-dev-server
+```
 
-2. Configure the disk layout for the remote machine.
+## Bring your own home-manager
 
-   Generally, this involves SSHing into the target machine and checking which
-   disks are available:
+If you manage home-manager out of band (or want a different
+per-developer configuration), use `nixosModules.workstation` instead.
+The preset asserts nothing about home-manager and leaves user-level
+configuration to you.
 
-   ```bash
-   ssh <hostname>
+```nix
+{
+  imports = [
+    home-manager.nixosModules.home-manager
+    nix-dev-server.nixosModules.workstation
+  ];
 
-   # On host
-   ❯ lsblk
-   NAME          MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
-   sda             8:0    0 38.1G  0 disk
-   ├─sda1          8:1    0    1M  0 part
-   ├─sda2          8:2    0  500M  0 part /boot
-   └─sda3          8:3    0 37.7G  0 part
-     └─pool-root 254:0    0 37.7G  0 lvm  /nix/store
-                                          /
-   sr0            11:0    1 1024M  0 rom
-   ```
+  services.workstation = {
+    enable = true;
+    user.name = "alice";
+    user.sshKeys = [ ... ];
+  };
 
-   With this information you can configure the _./disk-config.nix_ file
-   appropriately.
+  home-manager.users.alice = {
+    # your own composition — pick from
+    # nix-dev-server.homeManagerModules.{nixvim, terminal, git}
+    # or roll your own.
+  };
+}
+```
 
-   Currently this is confgiured to use a standard GPT (GUID Partition Table)
-   that is compatible with both EFI and BIOS systems and mounts the disk as
-   `/dev/sda`. You may need to adjust `/dev/sda` to match the correct disk on
-   your machine.
+## Bitcoin Core dev-shell
 
-   If this setup does not match your requirements, you can choose an example
-   that better suits your disk layout from the [disko
-   examples](https://github.com/nix-community/disko/tree/master/example). For
-   more detailed information, refer to the [disko
-   documentation](https://github.com/nix-community/disko).
+Use the dev-shell directly without setting up a workstation:
 
-3. Lock your Flake
+```bash
+# in your bitcoin clone:
+echo "use flake github:2140-dev/nix-dev-server#bitcoin-core" > .envrc
+direnv allow
+```
 
-   ```
-   nix flake lock
-   ```
+Or scaffold a local flake (with a pinnable `flake.lock`) and a Bitcoin
+Core build justfile:
 
-   This will download your flake dependencies and make a `flake.lock` file that
-   describes how to reproducibly build your system.
+```
+nix flake init -t github:2140-dev/nix-dev-server#bitcoin-core
+direnv allow
+just --list
+```
 
-   Optionally, you can commit these files to a repo such as Github.
+The shell ships clang+mold, cmake+ninja, gdb, the python deps used by
+the functional tests, and (on Linux) bcc/bpftrace/systemtap for the
+USDT test runner.
 
-4. Connectivity to the Target Machine
+## Tests
 
-   **nixos-anywhere** will create a temporary SSH key to use for the
-   installation. If your SSH key is not found, you will be asked for your
-   password. If you are using a non-root user, you must have access to sudo
-   without a password. To avoid SSH password prompts, set the `SSHPASS`
-   environment variable to your password and add `--env-password` to the
-   `nixos-anywhere` command. If providing a specific SSH key through `-i`
-   (identity_file), this key will then be used for the installation and no
-   temporary SSH key will be created.
+```
+nix flake check
+```
 
-   It's highly recommended to use an `~/.ssh/config` entry to configure ssh access to the host:
+runs `workstation-vm`: boots a NixOS VM with the workstation preset
+enabled and asserts the developer user has the expected groups and the
+core services (sshd, keyd) come up.
 
-   ```
-   cat ~/.ssh/config
+Downstream consumers can run the same test against their own
+configuration:
 
-   Host my-hostname
-    HostName 123.456.789.1
-    Port 22
-    User root
-    IdentityFile /path/to/my/ssh/key.pub
-   ```
+```nix
+checks.x86_64-linux.workstation = nix-dev-server.lib.mkWorkstationVMTest {
+  pkgs         = nixpkgs.legacyPackages.x86_64-linux;
+  extraModules = [ ./my-workstation.nix ];
+};
+```
 
-   This makes deploying and (remote) switching with the `justfile` much smoother.
+## License
 
-5. Deploy
-
-   Run the following to deploy using `nixos-anywhere`:
-
-   ```bash
-   just deploy <hostname>
-   # or
-   nix-shell -p nixos-anywhere --run "nixos-anywhere --flake .#nixos <hostname>"
-   ```
-
-6. Updating a deployed system
-
-    1. Locally
-
-       Ideally at this point you would commit this directory to a git repo, and
-       clone it on the host. Then (locally on the host) you would make your
-       changes, add them to `git` (staging area or committed) and run
-       `nixos-rebuild switch`.
-
-       On this host:
-
-       ```bash
-       git add . && git commit -m "initial deployment"
-       # Push to https://github.com/name/repo
-       ```
-
-       ... and on the remote host:
-
-       ```bash
-       git clone https://github.com/name/repo ~/nixos-config && cd ~/nixos-config
-
-       just switch
-       # or
-       sudo nix-shell -p nixos-rebuild --run "nixos-rebuild switch --flake ."
-       ```
-
-    1. Remotely
-
-       It's not best practice, but you _can_ make more changes here, add them
-       to `git`, and run the appropriate justfile helper command to apply them
-       remotely, but this is not recommended:
-
-       ```bash
-       just switch-remote <hostname>
-       ```
+MIT. See [LICENSE](LICENSE).
