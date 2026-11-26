@@ -22,9 +22,7 @@
     efi.canTouchEfiVariables = false;
   };
 
-  # Boot was hanging up to network-online.target timeout on the AX102.
-  # systemd-networkd's wait-online unit sits there waiting for an
-  # interface that never reports ready in time; disabling it lets boot
-  # proceed. Same workaround used in roost's hetzner-bare-metal preset.
+  # Boot hangs until the network-online.target timeout otherwise: the
+  # wait-online unit waits for an interface that never reports ready.
   systemd.network.wait-online.enable = false;
 }

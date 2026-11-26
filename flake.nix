@@ -8,7 +8,6 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     nixvim.url = "github:nix-community/nixvim";
-    nixvim.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -22,7 +21,6 @@
       supportedSystems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
       linuxSystems = [
@@ -45,11 +43,11 @@
     {
       nixosModules = {
         workstation = ./modules/workstation.nix;
-        hetzner-ax102 = ./modules/presets/hetzner-ax102.nix;
+        hetzner-bare-metal = ./modules/presets/hetzner-bare-metal.nix;
 
         # Batteries-included entry point. Imports home-manager at the
         # system level and wires the developer user with the full
-        # homeManagerModules.default bundle when the workstation preset
+        # homeModules.default bundle when the workstation preset
         # is enabled. Use nixosModules.workstation directly to manage
         # home-manager out of band.
         default =
@@ -64,38 +62,32 @@
                 useGlobalPkgs = true;
                 useUserPackages = true;
                 users.${config.services.workstation.user.name}.imports = [
-                  self.homeManagerModules.default
+                  self.homeModules.default
                 ];
               };
             };
           };
       };
 
-      homeManagerModules = {
-        terminal = ./home-manager/modules/terminal.nix;
-        git = ./home-manager/modules/git.nix;
-
+      homeModules = {
         # Wraps the kickstart nixvim config with the upstream nixvim
         # provider module. Importing ./home-manager/modules/nixvim.nix
         # alone is meaningless — that file only contains the kickstart
         # imports and assumes the provider is already in scope.
         nixvim = {
           imports = [
-            nixvim.homeManagerModules.nixvim
+            nixvim.homeModules.nixvim
             ./home-manager/modules/nixvim.nix
           ];
         };
 
-        # Full bundle: nixvim + terminal + git, plus a stateVersion
-        # default and a few extra developer packages.
+        # nixvim plus a stateVersion default and a few extra developer
+        # packages. Shell, git and tmux are configured system-wide by
+        # the workstation module.
         default =
           { lib, pkgs, ... }:
           {
-            imports = [
-              self.homeManagerModules.nixvim
-              self.homeManagerModules.terminal
-              self.homeManagerModules.git
-            ];
+            imports = [ self.homeModules.nixvim ];
             home.packages = with pkgs; [ tokei ];
             home.stateVersion = lib.mkDefault "25.05";
           };
@@ -138,7 +130,10 @@
             pkgs,
             extraModules ? [ ],
           }:
-          import ./test/workstation-vm.nix { inherit pkgs extraModules; };
+          import ./test/workstation-vm.nix {
+            inherit pkgs;
+            extraModules = [ self.nixosModules.default ] ++ extraModules;
+          };
       };
 
       checks = forAllLinux (system: {

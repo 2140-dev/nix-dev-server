@@ -16,13 +16,7 @@ in
       name = mkOption {
         type = types.str;
         example = "alice";
-        description = ''
-          Primary developer user. Created with `wheel`, `docker`, and
-          `networkmanager` group membership and sudo without password. If
-          a user with this name is already configured elsewhere (e.g. by
-          a consumer's `common.nix`), NixOS list-merging extends them
-          rather than replacing — extra ssh keys and groups accumulate.
-        '';
+        description = "Primary developer user.";
       };
 
       sshKeys = mkOption {
@@ -59,48 +53,59 @@ in
       "flakes"
     ];
 
+    # claude-code is unfree.
+    nixpkgs.config.allowUnfree = true;
+
     time.timeZone = cfg.timeZone;
     i18n.defaultLocale = cfg.locale;
 
     environment.systemPackages =
       (with pkgs; [
         bat
+        btop
         curl
-        direnv
         eza
         fd
         fzf
         gh
-        git
         gnupg
         htop
+        hyperfine
         jq
         just
         magic-wormhole
-        mosh
         ncdu
         nettools
         pinentry-curses
         pinentry-tty
         ripgrep
         rsync
-        starship
         time
         tor
         wget
         wl-clipboard
         yubikey-manager
         yubikey-personalization
-        zoxide
 
         delta
         difftastic
         doxygen
+        gcc
         lazygit
         lua
         python3
         rustup
         uv
+        zellij
+
+        claude-code
+        opencode
+
+        # Bitcoin Core guix builds (macOS SDK extraction and codesigning).
+        cpio
+        pbzx
+        rcodesign
+        xar
       ])
       ++ cfg.extraPackages;
 
@@ -119,12 +124,97 @@ in
       };
     };
 
-    # Lightweight system-wide aliases benefit any user (operator + dev).
-    # Personal shell config lives in homeManagerModules.terminal.
     programs.bash.shellAliases = {
       l = "eza -alh";
       ll = "eza -l";
       ls = "eza";
+    };
+
+    programs.git = {
+      enable = true;
+      config = {
+        init.defaultBranch = "master";
+        pull.rebase = true;
+        push.autoSetupRemote = true;
+        core.editor = "nvim";
+        gpg.program = "${pkgs.gnupg}/bin/gpg2";
+      };
+    };
+
+    programs.gnupg.agent = {
+      enable = true;
+      enableSSHSupport = true;
+    };
+
+    programs.direnv = {
+      enable = true;
+      nix-direnv.enable = true;
+    };
+
+    programs.starship = {
+      enable = true;
+      settings = {
+        directory.truncation_length = 3;
+        gcloud.disabled = true;
+        aws.disabled = true;
+        memory_usage.disabled = true;
+        shlvl.disabled = true;
+      };
+    };
+
+    programs.zoxide.enable = true;
+
+    programs.mosh.enable = true;
+
+    programs.tmux = {
+      enable = true;
+      shortcut = "a";
+      baseIndex = 1;
+      historyLimit = 50000;
+      terminal = "tmux-256color";
+      keyMode = "vi";
+      extraConfig = ''
+        # Pass through ghostty capabilites
+        set -ga terminal-overrides ",xterm-ghostty:*"
+
+        # copy to clipboard
+        bind -T copy-mode-vi v send -X begin-selection
+        bind -T copy-mode-vi y send-keys -X copy-pipe 'wl-copy &> /dev/null'
+        bind -T copy-mode-vi Enter send-keys -X cancel
+
+        # Avoid ESC delay
+        set -s escape-time 0
+
+        # Fix titlebar
+        set -g set-titles on
+        set -g set-titles-string "#T"
+
+        # Mouse friendly
+        set -g mouse on
+
+        # Move between panes with vi keys
+        bind h select-pane -L
+        bind j select-pane -D
+        bind k select-pane -U
+        bind l select-pane -R
+
+        # Avoid date/time taking up space
+        set -g status-right ""
+        set -g status-right-length 0
+
+        set-option -g focus-events on
+
+        # Switch to last window
+        bind-key L last-window
+
+        # Avoid env vars mangling with tmux and direnv
+        # https://github.com/direnv/direnv/wiki/Tmux
+        set-option -g update-environment "DIRENV_DIFF DIRENV_DIR DIRENV_WATCHES"
+        set-environment -gu DIRENV_DIFF
+        set-environment -gu DIRENV_DIR
+        set-environment -gu DIRENV_WATCHES
+        set-environment -gu DIRENV_LAYOUT
+      '';
     };
 
     networking = {
@@ -142,7 +232,25 @@ in
         PasswordAuthentication = false;
         PermitRootLogin = "no";
         KbdInteractiveAuthentication = false;
+        AllowAgentForwarding = true;
+        # Lets a forwarded gpg-agent socket replace a stale one on reconnect.
+        StreamLocalBindUnlink = true;
       };
+    };
+
+    services.guix.enable = true;
+
+    # Heavy builds (bitcoin core + functional tests) have locked up 64 GB
+    # boxes with no swap.
+    zramSwap = {
+      enable = true;
+      algorithm = "zstd";
+      memoryPercent = 25;
+    };
+    services.earlyoom = {
+      enable = true;
+      freeMemThreshold = 10;
+      freeSwapThreshold = 10;
     };
 
     # YubiKey support: smartcard daemon + udev rules so a non-root user
@@ -169,7 +277,6 @@ in
       };
     };
 
-    # Only path in is ssh key auth — no password to prompt under sudo.
     security.sudo.wheelNeedsPassword = false;
 
     users.users.${cfg.user.name} = {

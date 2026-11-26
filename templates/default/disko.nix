@@ -2,7 +2,7 @@
 
 # Starting-point disko layout: GPT with EF02 BIOS boot + ESP, single LVM
 # volume group with ext4 root. Compatible with both EFI and BIOS systems
-# (matches the hetzner-ax102 preset's GRUB-removable bootloader).
+# (matches the hetzner-bare-metal preset's GRUB-removable bootloader).
 #
 # Adapt to your target hardware. See https://github.com/nix-community/disko/tree/master/example
 # for ZFS, btrfs, mirrored, and encrypted variants.

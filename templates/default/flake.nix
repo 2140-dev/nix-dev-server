@@ -25,7 +25,7 @@
         modules = [
           disko.nixosModules.disko
           nix-dev-server.nixosModules.default
-          nix-dev-server.nixosModules.hetzner-ax102
+          nix-dev-server.nixosModules.hetzner-bare-metal
           ./disko.nix
           ./configuration.nix
         ];

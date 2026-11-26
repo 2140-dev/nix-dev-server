@@ -3,12 +3,13 @@
   extraModules ? [ ],
 }:
 
-# VM test: boot a NixOS VM with the workstation preset enabled, verify
-# the developer user is created with the expected groups, sshd is up,
-# and the keyd remap service is active. Parameterized so downstream
-# consumers can layer their own modules and run the same assertions.
+# Boots the full workstation (system preset + home-manager bundle) and
+# checks the developer user, core services and the nixvim editor.
 pkgs.testers.runNixOSTest {
   name = "workstation-vm";
+
+  # The workstation module sets nixpkgs.config (allowUnfree).
+  node.pkgsReadOnly = false;
 
   nodes.machine =
     {
@@ -18,10 +19,7 @@ pkgs.testers.runNixOSTest {
       ...
     }:
     {
-      imports = [
-        ../modules/workstation.nix
-      ]
-      ++ extraModules;
+      imports = extraModules;
 
       services.workstation = {
         enable = true;
@@ -47,5 +45,11 @@ pkgs.testers.runNixOSTest {
     # Core services declared by the preset are running.
     machine.wait_for_unit("sshd.service")
     machine.wait_for_unit("keyd.service")
+    machine.wait_for_unit("guix-daemon.service")
+    machine.wait_for_unit("earlyoom.service")
+
+    # home-manager activated and nixvim is the user's editor.
+    machine.wait_for_unit("home-manager-alice.service")
+    machine.succeed("su - alice -c 'command -v nvim'")
   '';
 }
