@@ -45,6 +45,16 @@ in
       default = [ ];
       description = "Additional packages on top of the curated dev-tools list.";
     };
+
+    autoUpgrade.flake = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "github:alice/dev-server#workstation";
+      description = ''
+        Flake output to pull and switch to every hour. `null` disables
+        automatic upgrades.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -275,6 +285,14 @@ in
         enable = true;
         setSocketVariable = true;
       };
+    };
+
+    system.autoUpgrade = lib.mkIf (cfg.autoUpgrade.flake != null) {
+      enable = true;
+      flake = cfg.autoUpgrade.flake;
+      flags = [ "-L" ];
+      dates = "hourly";
+      randomizedDelaySec = "10min";
     };
 
     security.sudo.wheelNeedsPassword = false;

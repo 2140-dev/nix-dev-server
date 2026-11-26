@@ -8,6 +8,9 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     nixvim.url = "github:nix-community/nixvim";
+
+    disko.url = "github:nix-community/disko";
+    disko.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -16,6 +19,7 @@
       nixpkgs,
       home-manager,
       nixvim,
+      disko,
     }:
     let
       supportedSystems = [
@@ -141,6 +145,17 @@
           pkgs = pkgsFor system;
         };
       });
+
+      # The deployment template, built against this checkout.
+      nixosConfigurations.template = nixpkgs.lib.nixosSystem {
+        modules = [
+          disko.nixosModules.disko
+          self.nixosModules.default
+          self.nixosModules.hetzner-bare-metal
+          ./templates/default/disko.nix
+          ./templates/default/configuration.nix
+        ];
+      };
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt-tree);
     };

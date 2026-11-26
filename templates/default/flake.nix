@@ -1,5 +1,5 @@
 {
-  description = "Developer workstation scaffold";
+  description = "Developer workstation";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -13,15 +13,13 @@
 
   outputs =
     {
-      self,
       nixpkgs,
       disko,
       nix-dev-server,
+      ...
     }:
     {
       nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
-        # FIXME: set to match your target hardware.
-        system = "x86_64-linux";
         modules = [
           disko.nixosModules.disko
           nix-dev-server.nixosModules.default

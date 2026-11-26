@@ -72,11 +72,29 @@ docker, keyd, YubiKey, and nixvim wired for `alice`. Set the
 developer's git identity per user with
 `home-manager.users.alice.programs.git` (see the template).
 
-A working scaffold with FIXME markers is available via:
+## Onboarding a developer
 
-```
-nix flake init -t github:2140-dev/nix-dev-server
-```
+1. Create their repository from the template:
+
+   ```
+   gh repo create <owner>/dev-server --public --clone
+   cd dev-server
+   nix flake init -t github:2140-dev/nix-dev-server
+   ```
+
+   The template has `flake.nix`, `configuration.nix`, `disko.nix`, a
+   placeholder `hardware-configuration.nix`, and a CI workflow that
+   builds the system on every push.
+2. Set the target machine's disk layout in `disko.nix`.
+3. The developer fills in every `FIXME` in `configuration.nix`
+   (hostname, user, SSH keys, git identity, and the repository's own
+   flake reference for `autoUpgrade.flake`).
+4. Install once with `nixos-anywhere` (see the template's README).
+   This wipes the target disks.
+
+From then on the machine pulls the repository's `main` every hour
+(`services.workstation.autoUpgrade.flake`). Library updates arrive when
+the developer runs `nix flake update` and pushes the lock file.
 
 ## Bring your own home-manager
 
@@ -138,6 +156,9 @@ runs `workstation-vm`: boots a NixOS VM with `nixosModules.default`
 and asserts the developer user has the expected groups, the core
 services (sshd, keyd, guix, earlyoom) come up, and home-manager
 installs nvim.
+
+CI also builds `nixosConfigurations.template`, the deployment template
+evaluated against the current checkout.
 
 Downstream consumers can run the same test against their own
 configuration:
