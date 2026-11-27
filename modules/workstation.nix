@@ -152,13 +152,13 @@ in
     environment.etc."ssh/sshrc".text = ''
       if [ -S "$SSH_AUTH_SOCK" ]; then
         ${pkgs.coreutils}/bin/mkdir -p "$HOME/.ssh"
-        ${pkgs.coreutils}/bin/ln -sfn "$SSH_AUTH_SOCK" "$HOME/.ssh/agent.$$"
-        ${pkgs.coreutils}/bin/mv -fT "$HOME/.ssh/agent.$$" "$HOME/.ssh/agent"
+        ${pkgs.coreutils}/bin/ln -sfn "$SSH_AUTH_SOCK" "$HOME/.ssh/agent.sock.$$"
+        ${pkgs.coreutils}/bin/mv -fT "$HOME/.ssh/agent.sock.$$" "$HOME/.ssh/agent.sock"
       fi
     '';
     environment.extraInit = ''
-      if [ -S "$HOME/.ssh/agent" ]; then
-        export SSH_AUTH_SOCK="$HOME/.ssh/agent"
+      if [ -S "$HOME/.ssh/agent.sock" ]; then
+        export SSH_AUTH_SOCK="$HOME/.ssh/agent.sock"
       fi
     '';
 
@@ -230,6 +230,7 @@ in
         set-environment -gu DIRENV_DIR
         set-environment -gu DIRENV_WATCHES
         set-environment -gu DIRENV_LAYOUT
+        set-environment -g SSH_AUTH_SOCK "$HOME/.ssh/agent.sock"
       '';
     };
 
