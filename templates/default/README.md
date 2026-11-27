@@ -37,8 +37,15 @@ Host dev
   ExitOnForwardFailure yes
 ```
 
-To sign commits, import your public key on the server once:
-`gpg --import <key.asc>`.
+To sign commits, import your public key on the server once and trust it:
+
+```
+gpg --import <key.asc>
+echo "<fingerprint>:6:" | gpg --import-ownertrust
+```
+
+Don't run `gpgconf --kill all` on the server: the agent socket there is the
+laptop's, so it stops the laptop's agent.
 
 ## Updates
 
