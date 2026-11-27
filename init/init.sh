@@ -150,30 +150,50 @@ fi
 cp -r "$TEMPLATE"/. .
 chmod -R u+w .
 
+ssh_keys=""
+for k in "${keys[@]}"; do
+  ssh_keys+=$'\n'"        $(nixstr "$k")"
+done
+signing=""
+if [ -n "$gpg_key" ]; then
+  signing="
+    signing = {
+      key = $(nixstr "$gpg_key");
+      signByDefault = true;
+    };"
+fi
+
+cat >configuration.nix <<EOF
+{ config, ... }:
+
 {
-  printf '{ config, ... }:\n\n{\n'
-  printf '  imports = [ ./hardware-configuration.nix ];\n\n'
-  printf '  networking.hostName = %s;\n' "$(nixstr "$hostname")"
-  printf '  system.stateVersion = "26.05";\n'
-  printf '  nixpkgs.config.allowUnfree = true;\n\n'
-  printf '  services.workstation = {\n    enable = true;\n'
-  printf '    user = {\n      name = %s;\n      sshKeys = [\n' "$(nixstr "$username")"
-  for k in "${keys[@]}"; do printf '        %s\n' "$(nixstr "$k")"; done
-  printf '      ];\n    };\n'
-  printf '    autoUpgrade.flake = %s;\n' "$(nixstr "github:$repo#workstation")"
-  printf '    timeZone = %s;\n' "$(nixstr "$time_zone")"
-  printf '    locale = %s;\n' "$(nixstr "$locale")"
-  printf '  };\n\n'
-  # shellcheck disable=SC2016
-  printf '  home-manager.users.${config.services.workstation.user.name}.programs.git = {\n'
-  printf '    enable = true;\n'
-  printf '    settings.user = {\n      name = %s;\n      email = %s;\n    };\n' \
-    "$(nixstr "$git_name")" "$(nixstr "$git_email")"
-  if [ -n "$gpg_key" ]; then
-    printf '    signing = {\n      key = %s;\n      signByDefault = true;\n    };\n' "$(nixstr "$gpg_key")"
-  fi
-  printf '  };\n}\n'
-} >configuration.nix
+  imports = [ ./hardware-configuration.nix ];
+
+  networking.hostName = $(nixstr "$hostname");
+  system.stateVersion = "26.05";
+  nixpkgs.config.allowUnfree = true;
+
+  services.workstation = {
+    enable = true;
+    user = {
+      name = $(nixstr "$username");
+      sshKeys = [${ssh_keys}
+      ];
+    };
+    autoUpgrade.flake = $(nixstr "github:$repo#workstation");
+    timeZone = $(nixstr "$time_zone");
+    locale = $(nixstr "$locale");
+  };
+
+  home-manager.users.\${config.services.workstation.user.name}.programs.git = {
+    enable = true;
+    settings.user = {
+      name = $(nixstr "$git_name");
+      email = $(nixstr "$git_email");
+    };${signing}
+  };
+}
+EOF
 
 {
   printf '{\n  disko.devices.disk = {\n'
