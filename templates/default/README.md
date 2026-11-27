@@ -22,6 +22,24 @@ nix run github:nix-community/nixos-anywhere -- \
 
 Commit the generated `hardware-configuration.nix`.
 
+## Connecting
+
+SSH and GPG agents are forwarded from your laptop, so keys stay there.
+Add to `~/.ssh/config` on the laptop (check the uid with `id -u` on the
+server, and the local socket with `gpgconf --list-dirs agent-extra-socket`):
+
+```
+Host dev
+  HostName <host>
+  User <user>
+  ForwardAgent yes
+  RemoteForward /run/user/1000/gnupg/S.gpg-agent <local agent-extra-socket>
+  ExitOnForwardFailure yes
+```
+
+To sign commits, import your public key on the server once:
+`gpg --import <key.asc>`.
+
 ## Updates
 
 The machine pulls `main` every hour and switches to it. To change

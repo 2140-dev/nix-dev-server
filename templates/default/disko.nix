@@ -9,8 +9,9 @@
 {
   disko.devices = {
     disk.disk1 = {
-      # FIXME: set to the target disk on your hardware. Check with `lsblk`.
-      device = lib.mkDefault "/dev/sda";
+      # FIXME: the target disk, by id (`ls -l /dev/disk/by-id`). /dev/nvmeXn1
+      # names can swap between boots.
+      device = lib.mkDefault "/dev/disk/by-id/nvme-FIXME";
       type = "disk";
       content = {
         type = "gpt";

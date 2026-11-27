@@ -7,6 +7,9 @@
 
 let
   cfg = config.services.workstation;
+  gpgNoAutostart = pkgs.writeShellScriptBin "gpg2" ''
+    exec ${pkgs.gnupg}/bin/gpg2 --no-autostart "$@"
+  '';
 in
 {
   options.services.workstation = with lib; {
@@ -58,10 +61,22 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    nix.settings.experimental-features = [
-      "nix-command"
-      "flakes"
-    ];
+    nix.settings = {
+      experimental-features = [
+        "nix-command"
+        "flakes"
+      ];
+      min-free = 20 * 1024 * 1024 * 1024;
+      max-free = 100 * 1024 * 1024 * 1024;
+    };
+    nix.gc = {
+      automatic = true;
+      dates = "daily";
+      options = "--delete-older-than 7d";
+    };
+    nix.optimise.automatic = true;
+
+    services.journald.settings.Journal.SystemMaxUse = "2G";
 
     # claude-code is unfree.
     nixpkgs.config.allowUnfree = true;
@@ -86,16 +101,11 @@ in
         magic-wormhole
         ncdu
         nettools
-        pinentry-curses
-        pinentry-tty
         ripgrep
         rsync
         time
         tor
         wget
-        wl-clipboard
-        yubikey-manager
-        yubikey-personalization
 
         delta
         difftastic
@@ -109,6 +119,7 @@ in
         zellij
 
         claude-code
+        codex
         opencode
 
         # Bitcoin Core guix builds (macOS SDK extraction and codesigning).
@@ -118,21 +129,6 @@ in
         xar
       ])
       ++ cfg.extraPackages;
-
-    fonts = {
-      packages = with pkgs; [
-        dejavu_fonts
-        font-awesome
-        nerd-fonts.jetbrains-mono
-        noto-fonts
-        noto-fonts-color-emoji
-      ];
-      fontconfig.defaultFonts = {
-        monospace = [ "JetBrainsMono Nerd Font" ];
-        sansSerif = [ "DejaVu Sans" ];
-        serif = [ "DejaVu Serif" ];
-      };
-    };
 
     programs.bash.shellAliases = {
       l = "eza -alh";
@@ -147,14 +143,26 @@ in
         pull.rebase = true;
         push.autoSetupRemote = true;
         core.editor = "nvim";
-        gpg.program = "${pkgs.gnupg}/bin/gpg2";
+        # Signs with the gpg-agent forwarded from the laptop; a local agent
+        # would take over its socket.
+        gpg.program = "${gpgNoAutostart}/bin/gpg2";
       };
     };
 
-    programs.gnupg.agent = {
-      enable = true;
-      enableSSHSupport = true;
-    };
+    # A stable path to the forwarded SSH agent, so tmux panes keep working
+    # after a reconnect.
+    environment.etc."ssh/sshrc".text = ''
+      if [ -S "$SSH_AUTH_SOCK" ]; then
+        ${pkgs.coreutils}/bin/mkdir -p "$HOME/.ssh"
+        ${pkgs.coreutils}/bin/ln -sfn "$SSH_AUTH_SOCK" "$HOME/.ssh/agent.$$"
+        ${pkgs.coreutils}/bin/mv -fT "$HOME/.ssh/agent.$$" "$HOME/.ssh/agent"
+      fi
+    '';
+    environment.extraInit = ''
+      if [ -S "$HOME/.ssh/agent" ]; then
+        export SSH_AUTH_SOCK="$HOME/.ssh/agent"
+      fi
+    '';
 
     programs.direnv = {
       enable = true;
@@ -187,10 +195,10 @@ in
         # Pass through ghostty capabilites
         set -ga terminal-overrides ",xterm-ghostty:*"
 
-        # copy to clipboard
+        # Copy to the local clipboard over OSC 52.
+        set -g set-clipboard on
         bind -T copy-mode-vi v send -X begin-selection
-        bind -T copy-mode-vi y send-keys -X copy-pipe 'wl-copy &> /dev/null'
-        bind -T copy-mode-vi Enter send-keys -X cancel
+        bind -T copy-mode-vi y send -X copy-selection-and-cancel
 
         # Avoid ESC delay
         set -s escape-time 0
@@ -232,7 +240,6 @@ in
       firewall = {
         enable = true;
         allowPing = true;
-        allowedTCPPorts = [ 22 ];
       };
     };
 
@@ -243,7 +250,6 @@ in
         PermitRootLogin = "no";
         KbdInteractiveAuthentication = false;
         AllowAgentForwarding = true;
-        # Lets a forwarded gpg-agent socket replace a stale one on reconnect.
         StreamLocalBindUnlink = true;
       };
     };
@@ -263,28 +269,9 @@ in
       freeSwapThreshold = 10;
     };
 
-    # YubiKey support: smartcard daemon + udev rules so a non-root user
-    # can talk to the device.
-    services.pcscd.enable = true;
-    services.udev.packages = [
-      pkgs.yubikey-personalization
-      pkgs.libu2f-host
-    ];
-
-    services.keyd = {
+    virtualisation.docker.rootless = {
       enable = true;
-      keyboards.default = {
-        ids = [ "*" ];
-        settings.main."capslock" = "esc";
-      };
-    };
-
-    virtualisation.docker = {
-      enable = true;
-      rootless = {
-        enable = true;
-        setSocketVariable = true;
-      };
+      setSocketVariable = true;
     };
 
     system.autoUpgrade = lib.mkIf (cfg.autoUpgrade.flake != null) {
@@ -301,10 +288,13 @@ in
       isNormalUser = lib.mkDefault true;
       extraGroups = [
         "wheel"
-        "docker"
         "networkmanager"
       ];
       openssh.authorizedKeys.keys = cfg.user.sshKeys;
+      # Keeps /run/user/<uid> around so the forwarded gpg-agent socket has
+      # somewhere to land.
+      linger = true;
     };
+    systemd.user.tmpfiles.users.${cfg.user.name}.rules = [ "d %t/gnupg 0700 - - -" ];
   };
 }

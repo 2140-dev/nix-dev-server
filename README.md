@@ -1,8 +1,8 @@
 # nix-dev-server
 
 Reusable NixOS modules and home-manager bundles for a bitcoin developer
-workstation. Curated dev tooling, guix, sshd with agent forwarding,
-docker, keyd, YubiKey support, an opinionated tmux/starship/git setup,
+workstation. Curated dev tooling, guix, sshd with SSH and GPG agent
+forwarding, rootless docker, an opinionated tmux/starship/git setup,
 a nixvim editor, and a cross-platform Bitcoin Core dev-shell.
 
 ## Status
@@ -18,8 +18,8 @@ Alpha. The public API may change.
 - `nixosModules.workstation` — the bare workstation preset. Typed
   options (`services.workstation.user`, `timeZone`, `locale`,
   `extraPackages`), curated dev tools, git/tmux/starship/direnv/zoxide,
-  gpg-agent, mosh, guix, zram + earlyoom, sshd hardening, docker
-  rootless, keyd caps→esc, YubiKey support. No home-manager wiring.
+  agent forwarding, mosh, guix, zram + earlyoom, nix store cleanup,
+  sshd hardening, rootless docker. No home-manager wiring.
 - `nixosModules.hetzner-bare-metal` — bootloader and `network-online`
   workarounds for Hetzner bare metal.
 - `homeModules.default` — nixvim plus a few extra packages.
@@ -68,7 +68,7 @@ Import `nixosModules.default` (and an env preset, if applicable):
 ```
 
 That's the whole deployment: dev tools, shell setup, guix, sshd,
-docker, keyd, YubiKey, and nixvim wired for `alice`. Set the
+docker, and nixvim wired for `alice`. Set the
 developer's git identity per user with
 `home-manager.users.alice.programs.git` (see the template).
 
@@ -154,8 +154,8 @@ nix flake check
 
 runs `workstation-vm`: boots a NixOS VM with `nixosModules.default`
 and asserts the developer user has the expected groups, the core
-services (sshd, keyd, guix, earlyoom) come up, and home-manager
-installs nvim.
+services (sshd, guix, earlyoom, nix-gc) come up, agent forwarding is
+set up, and home-manager installs nvim.
 
 CI also builds `nixosConfigurations.template`, the deployment template
 evaluated against the current checkout.
