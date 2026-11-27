@@ -14,6 +14,9 @@
   # Set once at install; never change it afterwards.
   system.stateVersion = "26.05";
 
+  # claude-code is unfree.
+  nixpkgs.config.allowUnfree = true;
+
   services.workstation = {
     enable = true;
 

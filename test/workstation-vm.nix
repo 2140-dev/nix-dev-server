@@ -1,37 +1,25 @@
-{
-  pkgs,
-  extraModules ? [ ],
-}:
+{ pkgs, module }:
 
-# Boots the full workstation (system preset + home-manager bundle) and
-# checks the developer user, core services and the nixvim editor.
 pkgs.testers.runNixOSTest {
   name = "workstation-vm";
 
-  # The workstation module sets nixpkgs.config (allowUnfree).
   node.pkgsReadOnly = false;
 
-  nodes.machine =
-    {
-      config,
-      pkgs,
-      lib,
-      ...
-    }:
-    {
-      imports = extraModules;
+  nodes.machine = {
+    imports = [ module ];
+    nixpkgs.config.allowUnfree = true;
 
-      services.workstation = {
-        enable = true;
-        user = {
-          name = "alice";
-          sshKeys = [ ];
-        };
+    services.workstation = {
+      enable = true;
+      user = {
+        name = "alice";
+        sshKeys = [ ];
       };
-
-      virtualisation.cores = 2;
-      virtualisation.memorySize = 2048;
     };
+
+    virtualisation.cores = 2;
+    virtualisation.memorySize = 2048;
+  };
 
   testScript = ''
     machine.wait_for_unit("multi-user.target")

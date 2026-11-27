@@ -78,9 +78,6 @@ in
 
     services.journald.settings.Journal.SystemMaxUse = "2G";
 
-    # claude-code is unfree.
-    nixpkgs.config.allowUnfree = true;
-
     time.timeZone = cfg.timeZone;
     i18n.defaultLocale = cfg.locale;
 
@@ -121,6 +118,7 @@ in
         claude-code
         codex
         opencode
+        tokei
 
         # Bitcoin Core guix builds (macOS SDK extraction and codesigning).
         cpio

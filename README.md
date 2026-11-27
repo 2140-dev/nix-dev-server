@@ -11,10 +11,8 @@ Alpha. The public API may change.
 
 ## What it provides
 
-- `nixosModules.default` — the "just works" entry point. Imports
-  home-manager and wires the developer user with the full
-  `homeModules.default` bundle when the workstation preset is
-  enabled.
+- `nixosModules.default` — the workstation preset plus home-manager,
+  with nixvim for the developer user.
 - `nixosModules.workstation` — the bare workstation preset. Typed
   options (`services.workstation.user`, `timeZone`, `locale`,
   `extraPackages`), curated dev tools, git/tmux/starship/direnv/zoxide,
@@ -22,15 +20,12 @@ Alpha. The public API may change.
   sshd hardening, rootless docker. No home-manager wiring.
 - `nixosModules.hetzner-bare-metal` — bootloader and `network-online`
   workarounds for Hetzner bare metal.
-- `homeModules.default` — nixvim plus a few extra packages.
-- `homeModules.nixvim` — the nixvim editor on its own.
+- `homeModules.nixvim` — the nixvim editor.
 - `devShells.<system>.bitcoin-core` — Bitcoin Core development
   environment. Available on `x86_64-linux` and `aarch64-darwin`.
 - `templates.default` — workstation deployment scaffold.
 - `templates.bitcoin-core` — Bitcoin Core dev-shell scaffold (flake +
   .envrc + justfile).
-- `lib.mkWorkstationVMTest` — VM-based smoke test against
-  `nixosModules.workstation`, parameterizable for downstream consumers.
 
 ## Quick start
 
@@ -54,6 +49,9 @@ Import `nixosModules.default` (and an env preset, if applicable):
     nix-dev-server.nixosModules.default
     nix-dev-server.nixosModules.hetzner-bare-metal
   ];
+
+  # claude-code is unfree.
+  nixpkgs.config.allowUnfree = true;
 
   services.workstation = {
     enable = true;
@@ -159,16 +157,6 @@ set up, and home-manager installs nvim.
 
 CI also builds `nixosConfigurations.template`, the deployment template
 evaluated against the current checkout.
-
-Downstream consumers can run the same test against their own
-configuration:
-
-```nix
-checks.x86_64-linux.workstation = nix-dev-server.lib.mkWorkstationVMTest {
-  pkgs         = nixpkgs.legacyPackages.x86_64-linux;
-  extraModules = [ ./my-workstation.nix ];
-};
-```
 
 ## License
 
