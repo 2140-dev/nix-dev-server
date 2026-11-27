@@ -9,9 +9,10 @@ Edit `configuration.nix` and fill in every `FIXME`: hostname, username,
 SSH keys, this repository's flake reference, and your git identity.
 CI builds the system on every push, so mistakes show up there first.
 
-## Install (admin, once)
+## Install (once)
 
-The install wipes the target disks.
+`nix run github:2140-dev/nix-dev-server#init` does all of this from an
+empty directory. By hand: the install wipes the target disks.
 
 ```
 nix run github:nix-community/nixos-anywhere -- \

@@ -92,6 +92,26 @@
         }
       );
 
+      packages = forAllSystems (system: {
+        init = (pkgsFor system).writeShellApplication {
+          name = "init";
+          runtimeInputs = with (pkgsFor system); [
+            coreutils
+            gawk
+            gh
+            gnugrep
+            gnused
+            gum
+            nixos-anywhere
+            openssh
+          ];
+          text = ''
+            TEMPLATE=${./templates/default}
+          ''
+          + builtins.readFile ./init/init.sh;
+        };
+      });
+
       templates = {
         default = {
           path = ./templates/default;
@@ -104,6 +124,7 @@
       };
 
       checks = forAllLinux (system: {
+        init = self.packages.${system}.init;
         workstation-vm = import ./test/workstation-vm.nix {
           pkgs = pkgsFor system;
           module = self.nixosModules.default;

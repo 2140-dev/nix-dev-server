@@ -72,27 +72,32 @@ developer's git identity per user with
 
 ## Onboarding a developer
 
-1. Create their repository from the template:
+Admin, once per machine: order the server, boot it into the Hetzner
+rescue system with the developer's SSH key, and send them its IP.
 
-   ```
-   gh repo create <owner>/dev-server --public --clone
-   cd dev-server
-   nix flake init -t github:2140-dev/nix-dev-server
-   ```
+Developer, from their laptop:
 
-   The template has `flake.nix`, `configuration.nix`, `disko.nix`, a
-   placeholder `hardware-configuration.nix`, and a CI workflow that
-   builds the system on every push.
-2. Set the target machine's disk layout in `disko.nix`.
-3. The developer fills in every `FIXME` in `configuration.nix`
-   (hostname, user, SSH keys, git identity, and the repository's own
-   flake reference for `autoUpgrade.flake`).
-4. Install once with `nixos-anywhere` (see the template's README).
-   This wipes the target disks.
+```
+mkdir dev-server && cd dev-server
+nix run github:2140-dev/nix-dev-server#init
+```
+
+`init` reads the disks, CPU and RAM from the rescue system and proposes
+a layout (the smallest disk for the system, any others as `/data`,
+`/data2`, ...). It asks for the hostname, username, SSH keys, git
+identity, signing key, time zone and repository, offering defaults from
+the laptop. It then writes `configuration.nix` and `disko.nix`, installs
+NixOS with `nixos-anywhere`, pushes a public repository with `gh`,
+imports the GPG key on the server and adds a `Host` entry with agent
+forwarding to `~/.ssh/config`. `init --dry-run` stops after writing the
+files.
 
 From then on the machine pulls the repository's `main` every hour
 (`services.workstation.autoUpgrade.flake`). Library updates arrive when
 the developer runs `nix flake update` and pushes the lock file.
+
+To set things up by hand instead, use `nix flake init -t
+github:2140-dev/nix-dev-server` and fill in the `FIXME`s.
 
 ## Bring your own home-manager
 
