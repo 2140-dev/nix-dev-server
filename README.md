@@ -85,17 +85,15 @@ nix run github:2140-dev/nix-dev-server#init
 `init` reads the disks, CPU and RAM from the rescue system and proposes
 a layout (the smallest disk for the system, any others as `/data`,
 `/data2`, ...). It asks for the hostname, username, SSH keys, git
-identity, signing key, time zone and an optional flake to auto-upgrade
-from, offering defaults from the laptop. It then writes and commits
+identity, signing key and time zone, offering defaults from the laptop. It then writes and commits
 `configuration.nix` and `disko.nix` to a local git repository, installs
 NixOS with `nixos-anywhere`, imports the GPG key on the server and adds
 a `Host` entry with agent forwarding to `~/.ssh/config`. It creates
 nothing remotely; `init --dry-run` stops after writing the files.
 
-Pushing the repository wherever the auto-upgrade flake points makes the
-machine pull it every hour (`services.workstation.autoUpgrade.flake`).
-Library updates arrive when the developer runs `nix flake update` and
-pushes the lock file.
+The developer applies changes, including library updates from `nix
+flake update`, with `sudo nixos-rebuild switch --flake .#workstation`
+from a copy of the repository on the server.
 
 To set things up by hand instead, use `nix flake init -t
 github:2140-dev/nix-dev-server` and fill in the `FIXME`s.

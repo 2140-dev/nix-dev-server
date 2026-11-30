@@ -6,7 +6,7 @@ NixOS configuration for a developer workstation, built on
 ## Your settings
 
 Edit `configuration.nix` and fill in every `FIXME`: hostname, username,
-SSH keys, this repository's flake reference, and your git identity.
+SSH keys and your git identity.
 CI builds the system on every push, so mistakes show up there first.
 
 ## Install (once)

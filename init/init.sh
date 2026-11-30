@@ -138,8 +138,6 @@ fi
 local_tz=$(readlink /etc/localtime 2>/dev/null | sed 's|.*zoneinfo/||')
 time_zone=$(ask "Time zone" "${local_tz:-UTC}")
 locale=$(ask "Locale" "en_US.UTF-8")
-upgrade=$(gum input --char-limit 0 --placeholder "github:you/dev-server#workstation" \
-  --header "Flake to auto-upgrade from (blank to skip)") || exit 1
 
 # Files
 cp -r "$TEMPLATE"/. .
@@ -158,9 +156,6 @@ if [ -n "$gpg_key" ]; then
     };"
 fi
 
-upgrade_flake=null
-if [ -n "$upgrade" ]; then upgrade_flake=$(nixstr "$upgrade"); fi
-
 cat >configuration.nix <<EOF
 { config, ... }:
 
@@ -178,7 +173,6 @@ cat >configuration.nix <<EOF
       sshKeys = [${ssh_keys}
       ];
     };
-    autoUpgrade.flake = ${upgrade_flake};
     timeZone = $(nixstr "$time_zone");
     locale = $(nixstr "$locale");
   };
@@ -308,10 +302,6 @@ if [ -n "$gpg_key" ]; then
   gpg --export --armor "$gpg_key" | "${remote[@]}" gpg --import --quiet
   echo "$gpg_key:6:" | "${remote[@]}" gpg --import-ownertrust --quiet
   info "imported GPG key $gpg_key"
-fi
-
-if [ -n "$upgrade" ]; then
-  info "push this repository so $upgrade resolves; the server pulls it hourly"
 fi
 
 # Laptop SSH config

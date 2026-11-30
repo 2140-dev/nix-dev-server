@@ -28,9 +28,6 @@
       ];
     };
 
-    # FIXME: this repository, so the machine pulls your changes hourly.
-    autoUpgrade.flake = "github:alice/dev-server#workstation";
-
     # Optional; UTC and en_US.UTF-8 are the defaults.
     # timeZone = "Europe/London";
     # locale = "en_GB.UTF-8";
