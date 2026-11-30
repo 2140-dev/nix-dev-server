@@ -11,6 +11,13 @@ die() {
   exit 1
 }
 info() { gum log --level info "$*"; }
+set -E
+trap 'die "failed at line $LINENO: $BASH_COMMAND"' ERR
+
+# Prompts in the terminal's own colour, readable on dark and light themes.
+export GUM_INPUT_HEADER_FOREGROUND="" GUM_INPUT_HEADER_BOLD=1
+export GUM_CHOOSE_HEADER_FOREGROUND="" GUM_CHOOSE_HEADER_BOLD=1
+export GUM_CONFIRM_PROMPT_FOREGROUND="" GUM_CONFIRM_PROMPT_BOLD=1
 
 nixstr() {
   local s=$1
@@ -20,10 +27,15 @@ nixstr() {
   printf '"%s"' "$s"
 }
 
+# ask HEADER [DEFAULT] [PATTERN] [HINT]: re-asks until the answer matches.
 ask() {
-  local header=$1 value=${2:-} answer
-  answer=$(gum input --header "$header" --value "$value" --char-limit 0) || exit 1
-  [ -n "$answer" ] || die "$header is required"
+  local header=$1 value=${2:-} pattern=${3:-.} hint=${4:-"$1 is required"} answer
+  while :; do
+    answer=$(gum input --header "$header" --value "$value" --char-limit 0) || exit 1
+    [[ $answer =~ $pattern ]] && break
+    gum log --level error "$hint"
+    value=$answer
+  done
   printf '%s' "$answer"
 }
 
@@ -33,14 +45,16 @@ command -v git >/dev/null || die "git is required"
 ssh_rescue=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
 
 # Server
-target=$(ask "Server IP (booted into the Hetzner rescue system)")
-if [[ $target != *@* ]]; then
-  target="root@$target"
-fi
-host=${target#*@}
+target=""
+while :; do
+  target=$(ask "Server IP (booted into the Hetzner rescue system)" "$target")
+  if [[ $target != *@* ]]; then
+    target="root@$target"
+  fi
+  host=${target#*@}
 
-info "reading $host"
-probe=$(ssh "${ssh_rescue[@]}" "$target" bash -s <<'EOF'
+  info "reading $host"
+  probe=$(ssh "${ssh_rescue[@]}" "$target" bash -s <<'EOF'
 set -e
 for d in $(lsblk -dnbo NAME,TYPE | awk '$2 == "disk" && $1 !~ /^(zram|loop|ram)/ {print $1}'); do
   size=$(lsblk -dnbo SIZE "/dev/$d")
@@ -54,7 +68,9 @@ echo "mem $(awk '/MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo)"
 echo "cpu $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
 echo "cores $(nproc)"
 EOF
-) || die "could not reach $target"
+  ) && break
+  gum log --level error "could not log in to $target; check the address and that it is in rescue mode"
+done
 
 mapfile -t disks < <(awk '$1 == "disk" {print $2, $3, $4}' <<<"$probe" | sort -n -k1,1 -k2,2)
 [ "${#disks[@]}" -gt 0 ] || die "no disks found on $host"
@@ -97,10 +113,10 @@ if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
 fi
 
 # Developer
-hostname=$(ask "Hostname" "$(id -un)-dev")
-[[ $hostname =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "hostname: lowercase letters, digits and dashes"
-username=$(ask "Username on the server" "$(id -un)")
-[[ $username =~ ^[a-z_][a-z0-9_-]*$ ]] || die "username: lowercase letters, digits, _ and -"
+hostname=$(ask "Hostname" "$(id -un)-dev" '^[a-z0-9][a-z0-9-]*$' \
+  "hostname: lowercase letters, digits and dashes")
+username=$(ask "Username on the server" "$(id -un)" '^[a-z_][a-z0-9_-]*$' \
+  "username: lowercase letters, digits, _ and -")
 
 key_options=()
 while IFS= read -r line; do
@@ -116,7 +132,7 @@ if [ "${#key_options[@]}" -gt 0 ]; then
     --header "SSH keys to log in with" "${key_options[@]}")
 fi
 if [ "${#keys[@]}" -eq 0 ]; then
-  keys=("$(ask "SSH public key")")
+  keys=("$(ask "SSH public key" "" '^(ssh-|ecdsa-|sk-)' "paste a public key (ssh-ed25519 AAAA...)")")
 fi
 
 git_name=$(ask "Git name" "$(git config --global user.name || true)")
@@ -283,14 +299,18 @@ nixos-anywhere \
   --ssh-option UserKnownHostsFile=/dev/null
 
 mkdir -p ~/.ssh
+printf '%s,%s %s\n' "$hostname" "$host" "$(cut -d' ' -f1,2 "$extra/etc/ssh/ssh_host_ed25519_key.pub")" >"$extra/known_hosts"
 ssh-keygen -R "$host" >/dev/null 2>&1 || true
 ssh-keygen -R "$hostname" >/dev/null 2>&1 || true
-printf '%s,%s %s\n' "$hostname" "$host" "$(cut -d' ' -f1,2 "$extra/etc/ssh/ssh_host_ed25519_key.pub")" >>~/.ssh/known_hosts
+if ! cat "$extra/known_hosts" >>~/.ssh/known_hosts 2>/dev/null; then
+  gum log --level warn "could not write ~/.ssh/known_hosts; add this line to it:"
+  cat "$extra/known_hosts"
+fi
 
 git add hardware-configuration.nix
 git commit -q -m "dev server: hardware configuration"
 
-remote=(ssh -o BatchMode=yes -o ConnectTimeout=5 -o HostKeyAlias="$hostname" "$username@$host")
+remote=(ssh -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile="$extra/known_hosts" -o HostKeyAlias="$hostname" "$username@$host")
 info "waiting for $hostname to boot"
 for _ in $(seq 60); do
   "${remote[@]}" true 2>/dev/null && break
