@@ -97,7 +97,12 @@ fi
 if [ "${#keys[@]}" -eq 0 ]; then
   keys=("$(ask "SSH public key" "" '^(ssh-|ecdsa-|sk-)' "paste a public key (ssh-ed25519 AAAA...)")")
 fi
+held=""
+for k in "${keys[@]}"; do
+  grep -qxF -- "$(awk '{print $2}' <<<"$k")" <<<"$local_keys" && held=1
+done
 key_list=""
+[ -n "$held" ] || key_list+="none of these keys are on this laptop"$'\n'
 for k in "${keys[@]}"; do
   key_list+="key    $(ssh-keygen -lf - <<<"$k" | awk '{print $2}') $(awk '{print $3}' <<<"$k")"$'\n'
 done
@@ -126,6 +131,11 @@ for i in "${!disks[@]}"; do
 done
 gum style --border rounded --padding "0 1" \
   "$cpu, $cores threads, ${mem} GB RAM" "" "$layout" "$key_list"
+
+if [ -z "$held" ] && ! gum confirm --default=false \
+  "None of these keys are on this laptop; you may not be able to log in after the install. Continue?"; then
+  die "load your key into ssh-agent or ~/.ssh and run init again"
+fi
 
 if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
   if gum confirm "Use only the system disk and leave the others untouched?"; then
