@@ -304,6 +304,13 @@ if [ -n "$gpg_key" ]; then
   info "imported GPG key $gpg_key"
 fi
 
+git bundle create -q "$extra/repo.bundle" --all
+"${remote[@]}" 'cat >/tmp/dev-server.bundle &&
+  git clone -q /tmp/dev-server.bundle ~/dev-server &&
+  git -C ~/dev-server remote remove origin &&
+  rm /tmp/dev-server.bundle' <"$extra/repo.bundle" || die "could not copy the repository"
+info "copied this repository to ~/dev-server on $hostname"
+
 # Laptop SSH config
 if ! grep -qE "^Host[[:space:]]+$hostname([[:space:]]|$)" ~/.ssh/config 2>/dev/null; then
   if gum confirm "Add 'Host $hostname' to ~/.ssh/config?"; then

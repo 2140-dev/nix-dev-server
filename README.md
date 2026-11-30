@@ -87,13 +87,13 @@ a layout (the smallest disk for the system, any others as `/data`,
 `/data2`, ...). It asks for the hostname, username, SSH keys, git
 identity, signing key and time zone, offering defaults from the laptop. It then writes and commits
 `configuration.nix` and `disko.nix` to a local git repository, installs
-NixOS with `nixos-anywhere`, imports the GPG key on the server and adds
-a `Host` entry with agent forwarding to `~/.ssh/config`. It creates
+NixOS with `nixos-anywhere`, copies the repository to `~/dev-server` on
+the server, imports the GPG key there and adds a `Host` entry with agent forwarding to `~/.ssh/config`. It creates
 nothing remotely; `init --dry-run` stops after writing the files.
 
 The developer applies changes, including library updates from `nix
 flake update`, with `sudo nixos-rebuild switch --flake .#workstation`
-from a copy of the repository on the server.
+in `~/dev-server` on the server.
 
 To set things up by hand instead, use `nix flake init -t
 github:2140-dev/nix-dev-server` and fill in the `FIXME`s.
