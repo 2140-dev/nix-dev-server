@@ -216,10 +216,10 @@ done
 signing=""
 if [ -n "$gpg_key" ]; then
   signing="
-    signing = {
-      key = $(nixstr "$gpg_key");
-      signByDefault = true;
-    };"
+      signing = {
+        key = $(nixstr "$gpg_key");
+        signByDefault = true;
+      };"
 fi
 
 cat >configuration.nix <<EOF
@@ -229,7 +229,7 @@ cat >configuration.nix <<EOF
   imports = [ ./hardware-configuration.nix ];
 
   networking.hostName = $(nixstr "$hostname");
-  system.stateVersion = "26.05";
+  system.stateVersion = "$STATE_VERSION";
   nixpkgs.config.allowUnfree = true;
 
   services.workstation = {
@@ -243,12 +243,15 @@ cat >configuration.nix <<EOF
     locale = $(nixstr "$locale");
   };
 
-  home-manager.users.\${config.services.workstation.user.name}.programs.git = {
-    enable = true;
-    settings.user = {
-      name = $(nixstr "$git_name");
-      email = $(nixstr "$git_email");
-    };${signing}
+  home-manager.users.\${config.services.workstation.user.name} = {
+    home.stateVersion = "$STATE_VERSION";
+    programs.git = {
+      enable = true;
+      settings.user = {
+        name = $(nixstr "$git_name");
+        email = $(nixstr "$git_email");
+      };${signing}
+    };
   };
 }
 EOF
@@ -382,17 +385,23 @@ git bundle create -q "$extra/repo.bundle" --all
 info "copied this repository to ~/dev-server on $hostname"
 
 # Laptop SSH config
+ssh_entry=$(
+  printf 'Host %s\n  HostName %s\n  User %s\n  HostKeyAlias %s\n  ForwardAgent yes\n' \
+    "$hostname" "$host" "$username" "$hostname"
+  if [ -n "$gpg_key" ]; then
+    printf '  RemoteForward /run/user/%s/gnupg/S.gpg-agent %s\n' \
+      "$uid" "$(gpgconf --list-dirs agent-extra-socket)"
+  fi
+  printf '  ExitOnForwardFailure yes\n'
+)
 if ! grep -qE "^Host[[:space:]]+$hostname([[:space:]]|$)" ~/.ssh/config 2>/dev/null; then
-  if gum confirm "Add 'Host $hostname' to ~/.ssh/config?"; then
-    {
-      printf '\nHost %s\n  HostName %s\n  User %s\n  HostKeyAlias %s\n  ForwardAgent yes\n' \
-        "$hostname" "$host" "$username" "$hostname"
-      if [ -n "$gpg_key" ]; then
-        printf '  RemoteForward /run/user/%s/gnupg/S.gpg-agent %s\n' \
-          "$uid" "$(gpgconf --list-dirs agent-extra-socket)"
-      fi
-      printf '  ExitOnForwardFailure yes\n'
-    } >>~/.ssh/config
+  if [ -w ~/.ssh/config ] || { [ ! -e ~/.ssh/config ] && [ -w ~/.ssh ]; }; then
+    if gum confirm "Add 'Host $hostname' to ~/.ssh/config?"; then
+      printf '\n%s\n' "$ssh_entry" >>~/.ssh/config
+    fi
+  else
+    gum log --level warn "$HOME/.ssh/config is not writable; add this entry to it:"
+    printf '%s\n' "$ssh_entry"
   fi
 fi
 
