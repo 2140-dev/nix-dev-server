@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  isLinux = pkgs.stdenv.isLinux;
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
   binDirs = [
     "./build/bin"
     "./build/bin/qt"
@@ -30,11 +30,14 @@ let
   # never forces `linuxPackages.bcc` (which only exists on Linux).
   nativeBuildInputs =
     commonNativeBuildInputs
-    ++ pkgs.lib.optionals isLinux (with pkgs; [
-      libsystemtap
-      linuxPackages.bcc
-      linuxPackages.bpftrace
-    ]);
+    ++ pkgs.lib.optionals isLinux (
+      with pkgs;
+      [
+        libsystemtap
+        linuxPackages.bcc
+        linuxPackages.bpftrace
+      ]
+    );
 
   buildInputs = with pkgs; [
     boost

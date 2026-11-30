@@ -14,12 +14,7 @@
           additional_vim_regex_highlighting = true;
         };
 
-        indent = {
-          enable = true;
-          disable = [
-            "ruby"
-          ];
-        };
+        indent.enable = true;
 
         # There are additional nvim-treesitter modules that you can use to interact
         # with nvim-treesitter. You should go explore a few and see what interests you:

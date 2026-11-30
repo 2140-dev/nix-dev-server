@@ -1,9 +1,9 @@
 # nix-dev-server
 
 Reusable NixOS modules and home-manager bundles for a bitcoin developer
-workstation. Curated dev tooling, sshd hardening, docker, keyd, YubiKey
-support, an opinionated nixvim/tmux/starship/git setup, and a
-cross-platform Bitcoin Core dev-shell.
+workstation. Curated dev tooling, guix, sshd with SSH and GPG agent
+forwarding, rootless docker, an opinionated tmux/starship/git setup,
+a nixvim editor, and a cross-platform Bitcoin Core dev-shell.
 
 ## Status
 
@@ -11,26 +11,21 @@ Alpha. The public API may change.
 
 ## What it provides
 
-- `nixosModules.default` — the "just works" entry point. Imports
-  home-manager and wires the developer user with the full
-  `homeManagerModules.default` bundle when the workstation preset is
-  enabled.
+- `nixosModules.default` — the workstation preset plus home-manager,
+  with nixvim for the developer user.
 - `nixosModules.workstation` — the bare workstation preset. Typed
   options (`services.workstation.user`, `timeZone`, `locale`,
-  `extraPackages`), curated dev tools, sshd hardening, docker rootless,
-  keyd caps→esc, YubiKey support. No home-manager wiring.
-- `nixosModules.hetzner-ax102` — bootloader and `network-online`
-  workarounds for Hetzner AX102 bare metal.
-- `homeManagerModules.default` — composed bundle: nixvim + terminal
-  (tmux/starship/zoxide/direnv) + git, plus a few extra packages.
-- `homeManagerModules.{nixvim, terminal, git}` — individual tiers.
+  `extraPackages`), curated dev tools, git/tmux/starship/direnv/zoxide,
+  agent forwarding, mosh, guix, zram + earlyoom, nix store cleanup,
+  sshd hardening, rootless docker. No home-manager wiring.
+- `nixosModules.hetzner-bare-metal` — bootloader and `network-online`
+  workarounds for Hetzner bare metal.
+- `homeModules.nixvim` — the nixvim editor.
 - `devShells.<system>.bitcoin-core` — Bitcoin Core development
   environment. Available on `x86_64-linux` and `aarch64-darwin`.
 - `templates.default` — workstation deployment scaffold.
 - `templates.bitcoin-core` — Bitcoin Core dev-shell scaffold (flake +
   .envrc + justfile).
-- `lib.mkWorkstationVMTest` — VM-based smoke test against
-  `nixosModules.workstation`, parameterizable for downstream consumers.
 
 ## Quick start
 
@@ -52,8 +47,11 @@ Import `nixosModules.default` (and an env preset, if applicable):
 {
   imports = [
     nix-dev-server.nixosModules.default
-    nix-dev-server.nixosModules.hetzner-ax102
+    nix-dev-server.nixosModules.hetzner-bare-metal
   ];
+
+  # claude-code is unfree.
+  nixpkgs.config.allowUnfree = true;
 
   services.workstation = {
     enable = true;
@@ -67,15 +65,38 @@ Import `nixosModules.default` (and an env preset, if applicable):
 }
 ```
 
-That's the whole deployment: dev tools, sshd, docker, keyd, YubiKey,
-and the home-manager bundle (nixvim + tmux/starship + git) wired for
-`alice`.
+That's the whole deployment: dev tools, shell setup, guix, sshd,
+docker, and nixvim wired for `alice`. Set the
+developer's git identity per user with
+`home-manager.users.alice.programs.git` (see the template).
 
-A working scaffold with FIXME markers is available via:
+## Onboarding a developer
+
+Admin, once per machine: order the server, boot it into the Hetzner
+rescue system with the developer's SSH key, and send them its IP.
+
+Developer, from their laptop:
 
 ```
-nix flake init -t github:2140-dev/nix-dev-server
+mkdir dev-server && cd dev-server
+nix run github:2140-dev/nix-dev-server#init
 ```
+
+`init` reads the disks, CPU and RAM from the rescue system and proposes
+a layout (the smallest disk for the system, any others as `/data`,
+`/data2`, ...). It asks for the hostname, username, SSH keys, git
+identity, signing key and time zone, offering defaults from the laptop. It then writes and commits
+`configuration.nix` and `disko.nix` to a local git repository, installs
+NixOS with `nixos-anywhere`, copies the repository to `~/dev-server` on
+the server, imports the GPG key there and adds a `Host` entry with agent forwarding to `~/.ssh/config`. It creates
+nothing remotely; `init --dry-run` stops after writing the files.
+
+The developer applies changes, including library updates from `nix
+flake update`, with `sudo nixos-rebuild switch --flake .#workstation`
+in `~/dev-server` on the server.
+
+To set things up by hand instead, use `nix flake init -t
+github:2140-dev/nix-dev-server` and fill in the `FIXME`s.
 
 ## Bring your own home-manager
 
@@ -98,8 +119,7 @@ configuration to you.
   };
 
   home-manager.users.alice = {
-    # your own composition — pick from
-    # nix-dev-server.homeManagerModules.{nixvim, terminal, git}
+    # your own composition — e.g. nix-dev-server.homeModules.nixvim
     # or roll your own.
   };
 }
@@ -134,19 +154,13 @@ USDT test runner.
 nix flake check
 ```
 
-runs `workstation-vm`: boots a NixOS VM with the workstation preset
-enabled and asserts the developer user has the expected groups and the
-core services (sshd, keyd) come up.
+runs `workstation-vm`: boots a NixOS VM with `nixosModules.default`
+and asserts the developer user has the expected groups, the core
+services (sshd, guix, earlyoom, nix-gc) come up, agent forwarding is
+set up, and home-manager installs nvim.
 
-Downstream consumers can run the same test against their own
-configuration:
-
-```nix
-checks.x86_64-linux.workstation = nix-dev-server.lib.mkWorkstationVMTest {
-  pkgs         = nixpkgs.legacyPackages.x86_64-linux;
-  extraModules = [ ./my-workstation.nix ];
-};
-```
+CI also builds `nixosConfigurations.template`, the deployment template
+evaluated against the current checkout.
 
 ## License
 

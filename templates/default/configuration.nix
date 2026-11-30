@@ -6,32 +6,44 @@
 }:
 
 {
-  imports = [
-    # FIXME: generate this on first install with
-    # `nixos-anywhere --generate-hardware-config nixos-generate-config ./hardware-configuration.nix`
-    ./hardware-configuration.nix
-  ];
+  imports = [ ./hardware-configuration.nix ];
 
   # FIXME: hostname for this machine.
   networking.hostName = "workstation";
 
-  # FIXME: pin once at install. Controls migration semantics for stateful
-  # services across NixOS releases. Never bump after initial deploy.
-  system.stateVersion = "25.05";
+  # Set once at install; never change it afterwards.
+  system.stateVersion = "26.05";
+
+  # claude-code is unfree.
+  nixpkgs.config.allowUnfree = true;
 
   services.workstation = {
     enable = true;
 
-    # FIXME: developer user details.
+    # FIXME: your username and SSH public keys.
     user = {
       name = "alice";
       sshKeys = [
-        "ssh-ed25519 AAAA... your-key-here"
+        "ssh-ed25519 AAAA... alice@laptop"
       ];
     };
 
-    # Optional overrides; UTC + en_US.UTF-8 are the defaults.
+    # Optional; UTC and en_US.UTF-8 are the defaults.
     # timeZone = "Europe/London";
     # locale = "en_GB.UTF-8";
+    # extraPackages = with pkgs; [ go ];
+  };
+
+  # FIXME: your git identity.
+  home-manager.users.${config.services.workstation.user.name}.programs.git = {
+    enable = true;
+    settings.user = {
+      name = "Alice";
+      email = "alice@example.com";
+    };
+    # signing = {
+    #   key = "<gpg key id>";
+    #   signByDefault = true;
+    # };
   };
 }

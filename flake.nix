@@ -8,7 +8,9 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     nixvim.url = "github:nix-community/nixvim";
-    nixvim.inputs.nixpkgs.follows = "nixpkgs";
+
+    disko.url = "github:nix-community/disko";
+    disko.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =
@@ -17,21 +19,18 @@
       nixpkgs,
       home-manager,
       nixvim,
+      disko,
     }:
     let
       supportedSystems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
       linuxSystems = [
         "x86_64-linux"
         "aarch64-linux"
       ];
-      # Subset where the bitcoin-core dev-shell is known to evaluate.
-      # Matches the historical eachSystem list from the original
-      # home-manager/bitcoin/flake.nix.
       bitcoinSystems = [
         "x86_64-linux"
         "aarch64-darwin"
@@ -40,18 +39,14 @@
       forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
       forAllLinux = nixpkgs.lib.genAttrs linuxSystems;
 
-      pkgsFor = system: import nixpkgs { inherit system; };
+      pkgsFor = system: nixpkgs.legacyPackages.${system};
     in
     {
       nixosModules = {
         workstation = ./modules/workstation.nix;
-        hetzner-ax102 = ./modules/presets/hetzner-ax102.nix;
+        hetzner-bare-metal = ./modules/presets/hetzner-bare-metal.nix;
 
-        # Batteries-included entry point. Imports home-manager at the
-        # system level and wires the developer user with the full
-        # homeManagerModules.default bundle when the workstation preset
-        # is enabled. Use nixosModules.workstation directly to manage
-        # home-manager out of band.
+        # workstation plus home-manager with nixvim for the developer user.
         default =
           { config, lib, ... }:
           {
@@ -63,42 +58,20 @@
               home-manager = {
                 useGlobalPkgs = true;
                 useUserPackages = true;
-                users.${config.services.workstation.user.name}.imports = [
-                  self.homeManagerModules.default
-                ];
+                users.${config.services.workstation.user.name} = {
+                  imports = [ self.homeModules.nixvim ];
+                  home.stateVersion = lib.mkDefault "25.05";
+                };
               };
             };
           };
       };
 
-      homeManagerModules = {
-        terminal = ./home-manager/modules/terminal.nix;
-        git = ./home-manager/modules/git.nix;
-
-        # Wraps the kickstart nixvim config with the upstream nixvim
-        # provider module. Importing ./home-manager/modules/nixvim.nix
-        # alone is meaningless — that file only contains the kickstart
-        # imports and assumes the provider is already in scope.
-        nixvim = {
-          imports = [
-            nixvim.homeManagerModules.nixvim
-            ./home-manager/modules/nixvim.nix
-          ];
-        };
-
-        # Full bundle: nixvim + terminal + git, plus a stateVersion
-        # default and a few extra developer packages.
-        default =
-          { lib, pkgs, ... }:
-          {
-            imports = [
-              self.homeManagerModules.nixvim
-              self.homeManagerModules.terminal
-              self.homeManagerModules.git
-            ];
-            home.packages = with pkgs; [ tokei ];
-            home.stateVersion = lib.mkDefault "25.05";
-          };
+      homeModules.nixvim = {
+        imports = [
+          nixvim.homeModules.nixvim
+          ./home-manager/kickstart.nixvim/nixvim.nix
+        ];
       };
 
       devShells = forAllSystems (
@@ -119,6 +92,25 @@
         }
       );
 
+      packages = forAllSystems (system: {
+        init = (pkgsFor system).writeShellApplication {
+          name = "init";
+          runtimeInputs = with (pkgsFor system); [
+            coreutils
+            gawk
+            gnugrep
+            gnused
+            gum
+            nixos-anywhere
+            openssh
+          ];
+          text = ''
+            TEMPLATE=${./templates/default}
+          ''
+          + builtins.readFile ./init/init.sh;
+        };
+      });
+
       templates = {
         default = {
           path = ./templates/default;
@@ -130,22 +122,23 @@
         };
       };
 
-      lib = {
-        # VM-based workstation test, parameterized so downstream consumers
-        # can layer their own modules and run the same assertions.
-        mkWorkstationVMTest =
-          {
-            pkgs,
-            extraModules ? [ ],
-          }:
-          import ./test/workstation-vm.nix { inherit pkgs extraModules; };
-      };
-
       checks = forAllLinux (system: {
-        workstation-vm = self.lib.mkWorkstationVMTest {
+        init = self.packages.${system}.init;
+        workstation-vm = import ./test/workstation-vm.nix {
           pkgs = pkgsFor system;
+          module = self.nixosModules.default;
         };
       });
+
+      nixosConfigurations.template = nixpkgs.lib.nixosSystem {
+        modules = [
+          disko.nixosModules.disko
+          self.nixosModules.default
+          self.nixosModules.hetzner-bare-metal
+          ./templates/default/disko.nix
+          ./templates/default/configuration.nix
+        ];
+      };
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt-tree);
     };
