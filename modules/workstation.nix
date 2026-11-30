@@ -68,6 +68,8 @@ in
 
     services.journald.settings.Journal.SystemMaxUse = "2G";
 
+    environment.enableAllTerminfo = true;
+
     time.timeZone = cfg.timeZone;
     i18n.defaultLocale = cfg.locale;
 

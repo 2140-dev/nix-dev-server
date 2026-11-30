@@ -178,7 +178,6 @@ Do not run `gpgconf --kill all` on the server. The agent socket there belongs to
 | `gpg: signing failed: Inappropriate ioctl for device` | gpg-agent cannot show a passphrase prompt. | Signing on the laptop: set `GPG_TTY`. Signing on the server: install a graphical pinentry on the laptop. See [Commit signing](#commit-signing). |
 | `gpg: signing failed: No agent running` on the server | Connected without the `RemoteForward` line. | Use the `Host` entry above and reconnect. |
 | `Permission denied (publickey)` after install | The key on the server is not one the laptop holds. | Boot rescue and run `init` again. |
-| `missing or unsuitable terminal` | The server lacks the terminal's terminfo (e.g. Ghostty). | `TERM=xterm-256color ssh <hostname>` |
 
 ## Using the modules directly
 

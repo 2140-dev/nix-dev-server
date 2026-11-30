@@ -8,6 +8,7 @@
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     nixvim.url = "github:nix-community/nixvim";
+    nixvim.inputs.nixpkgs.follows = "nixpkgs";
 
     disko.url = "github:nix-community/disko";
     disko.inputs.nixpkgs.follows = "nixpkgs";
@@ -106,6 +107,7 @@
           ];
           text = ''
             TEMPLATE=${./templates/default}
+            STATE_VERSION=${nixpkgs.lib.trivial.release}
           ''
           + builtins.readFile ./init/init.sh;
         };
