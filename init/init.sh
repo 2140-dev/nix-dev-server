@@ -29,7 +29,6 @@ ask() {
 
 [ -z "$(ls -A .)" ] || die "run in an empty directory"
 command -v git >/dev/null || die "git is required"
-gh auth status >/dev/null 2>&1 || die "log in with 'gh auth login' first"
 
 ssh_rescue=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
 
@@ -98,7 +97,6 @@ if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
 fi
 
 # Developer
-login=$(gh api user --jq .login)
 hostname=$(ask "Hostname" "$(id -un)-dev")
 [[ $hostname =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "hostname: lowercase letters, digits and dashes"
 username=$(ask "Username on the server" "$(id -un)")
@@ -140,11 +138,8 @@ fi
 local_tz=$(readlink /etc/localtime 2>/dev/null | sed 's|.*zoneinfo/||')
 time_zone=$(ask "Time zone" "${local_tz:-UTC}")
 locale=$(ask "Locale" "en_US.UTF-8")
-repo=$(ask "GitHub repository (public)" "$login/dev-server")
-[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repository: owner/name"
-if gh repo view "$repo" >/dev/null 2>&1; then
-  die "$repo already exists"
-fi
+upgrade=$(gum input --char-limit 0 --placeholder "github:you/dev-server#workstation" \
+  --header "Flake to auto-upgrade from (blank to skip)") || exit 1
 
 # Files
 cp -r "$TEMPLATE"/. .
@@ -163,6 +158,9 @@ if [ -n "$gpg_key" ]; then
     };"
 fi
 
+upgrade_flake=null
+if [ -n "$upgrade" ]; then upgrade_flake=$(nixstr "$upgrade"); fi
+
 cat >configuration.nix <<EOF
 { config, ... }:
 
@@ -180,7 +178,7 @@ cat >configuration.nix <<EOF
       sshKeys = [${ssh_keys}
       ];
     };
-    autoUpgrade.flake = $(nixstr "github:$repo#workstation");
+    autoUpgrade.flake = ${upgrade_flake};
     timeZone = $(nixstr "$time_zone");
     locale = $(nixstr "$locale");
   };
@@ -297,9 +295,6 @@ printf '%s,%s %s\n' "$hostname" "$host" "$(cut -d' ' -f1,2 "$extra/etc/ssh/ssh_h
 
 git add hardware-configuration.nix
 git commit -q -m "dev server: hardware configuration"
-gh repo create "$repo" --public --source . --push \
-  --description "NixOS dev server ($hostname)" >/dev/null
-info "pushed github.com/$repo"
 
 remote=(ssh -o BatchMode=yes -o ConnectTimeout=5 -o HostKeyAlias="$hostname" "$username@$host")
 info "waiting for $hostname to boot"
@@ -315,8 +310,8 @@ if [ -n "$gpg_key" ]; then
   info "imported GPG key $gpg_key"
 fi
 
-if "${remote[@]}" systemctl is-active --quiet nixos-upgrade.timer; then
-  info "auto-upgrade is following github:$repo"
+if [ -n "$upgrade" ]; then
+  info "push this repository so $upgrade resolves; the server pulls it hourly"
 fi
 
 # Laptop SSH config

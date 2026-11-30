@@ -98,7 +98,6 @@
           runtimeInputs = with (pkgsFor system); [
             coreutils
             gawk
-            gh
             gnugrep
             gnused
             gum
