@@ -1,55 +1,54 @@
 # dev server
 
-NixOS configuration for a developer workstation, built on
-[nix-dev-server](https://github.com/2140-dev/nix-dev-server).
+NixOS configuration for a developer server, built on [nix-dev-server](https://github.com/2140-dev/nix-dev-server).
 
-## Your settings
+## Files
 
-Edit `configuration.nix` and fill in every `FIXME`: hostname, username,
-SSH keys and your git identity.
-CI builds the system on every push, so mistakes show up there first.
+| File | Contents |
+|---|---|
+| `configuration.nix` | Hostname, user, SSH keys, git identity, time zone, locale. |
+| `disko.nix` | Disk layout. Only used at install time. |
+| `hardware-configuration.nix` | Generated during install. Do not edit. |
+| `flake.nix` | Inputs. `nixpkgs` and `disko` follow `nix-dev-server`. |
 
-## Install (once)
+## Commands
 
-`nix run github:2140-dev/nix-dev-server#init` does all of this from an
-empty directory. By hand: the install wipes the target disks.
+Run in this directory on the server.
 
-```
-nix run github:nix-community/nixos-anywhere -- \
-  --flake .#workstation \
-  --generate-hardware-config nixos-generate-config ./hardware-configuration.nix \
-  --target-host root@<host>
-```
+| Task | Command |
+|---|---|
+| Apply a change | `sudo nixos-rebuild switch --flake .#workstation` |
+| Update nix-dev-server and nixpkgs | `nix flake update`, then apply |
+| Roll back | `sudo nixos-rebuild switch --rollback` |
 
-Commit the generated `hardware-configuration.nix`.
+Commit changes to this repository. Pushing it to a remote is optional.
 
-## Connecting
+If the repository is pushed to GitHub, `.github/workflows/check.yml` builds the system on every push.
 
-SSH and GPG agents are forwarded from your laptop, so keys stay there.
-Add to `~/.ssh/config` on the laptop (check the uid with `id -u` on the
-server, and the local socket with `gpgconf --list-dirs agent-extra-socket`):
+## Commit signing
 
-```
-Host dev
-  HostName <host>
-  User <user>
-  ForwardAgent yes
-  RemoteForward /run/user/1000/gnupg/S.gpg-agent <local agent-extra-socket>
-  ExitOnForwardFailure yes
-```
+Commits on the server are signed by the GPG agent on the laptop, forwarded over SSH.
 
-To sign commits, import your public key on the server once and trust it:
+Requirements:
+- **SSH config:** the laptop's `Host` entry must have the `RemoteForward ... S.gpg-agent` line.
+- **Laptop pinentry:** the laptop needs a graphical pinentry, such as `pinentry-mac` on macOS.
 
-```
-gpg --import <key.asc>
-echo "<fingerprint>:6:" | gpg --import-ownertrust
-```
+Setup steps are in the [nix-dev-server README](https://github.com/2140-dev/nix-dev-server#commit-signing).
 
-Don't run `gpgconf --kill all` on the server: the agent socket there is the
-laptop's, so it stops the laptop's agent.
+Do not run `gpgconf --kill all` on the server. It stops the laptop's agent.
 
-## Updates
+## Installing by hand
 
-The machine pulls `main` every hour and switches to it. To change
-anything, push to `main`. To pick up library updates, run
-`nix flake update` and push the new `flake.lock`.
+`nix run github:2140-dev/nix-dev-server#init` writes this repository and installs it.
+
+To install without the wizard, from a laptop with the server in rescue mode:
+1. Fill in the `FIXME`s in `configuration.nix` and `disko.nix`.
+2. Run:
+   ```
+   nix run github:nix-community/nixos-anywhere -- \
+     --flake .#workstation \
+     --generate-hardware-config nixos-generate-config ./hardware-configuration.nix \
+     --target-host root@<ip>
+   ```
+   This erases the disks listed in `disko.nix`.
+3. Commit the generated `hardware-configuration.nix`.

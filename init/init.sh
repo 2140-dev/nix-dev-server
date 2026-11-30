@@ -42,7 +42,7 @@ ask() {
 [ -z "$(ls -A .)" ] || die "run in an empty directory"
 command -v git >/dev/null || die "git is required"
 
-ssh_rescue=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
+ssh_rescue=(-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
 
 # Server
 target=""
@@ -71,7 +71,7 @@ cat ~/.ssh/authorized_keys "/etc/ssh/authorized_keys.d/$(id -un)" 2>/dev/null |
   awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { $1 = $1; print "key", substr($0, index($0, $i)); break } }'
 EOF
   ) && break
-  gum log --level error "could not log in to $target; check the address and that it is in rescue mode"
+  gum log --level error "could not log in to $target with your SSH key; check the address and that rescue was activated with your key"
 done
 
 mapfile -t disks < <(awk '$1 == "disk" {print $2, $3, $4}' <<<"$probe" | sort -n -k1,1 -k2,2)
@@ -84,9 +84,9 @@ cores=$(awk '$1 == "cores" {print $2}' <<<"$probe")
 # this laptop holds.
 mapfile -t server_keys < <(awk '$1 == "key" {print substr($0, 5)}' <<<"$probe")
 local_keys=$({
-  cat ~/.ssh/*.pub
-  ssh-add -L
-} 2>/dev/null | awk '{print $2}')
+  cat ~/.ssh/*.pub 2>/dev/null || true
+  ssh-add -L 2>/dev/null || true
+} | awk '{print $2}')
 keys=()
 for k in "${server_keys[@]}"; do
   grep -qxF -- "$(awk '{print $2}' <<<"$k")" <<<"$local_keys" && keys+=("$k")
@@ -135,6 +135,39 @@ gum style --border rounded --padding "0 1" \
 if [ -z "$held" ] && ! gum confirm --default=false \
   "None of these keys are on this laptop; you may not be able to log in after the install. Continue?"; then
   die "load your key into ssh-agent or ~/.ssh and run init again"
+fi
+
+# Logging in after the install and forwarding to the server both need the
+# key in ssh-agent.
+if [ -n "$held" ]; then
+  agent_rc=0
+  ssh-add -l >/dev/null 2>&1 || agent_rc=$?
+  agent_keys=""
+  if [ "$agent_rc" -eq 0 ]; then
+    agent_keys=$(ssh-add -L | awk '{print $2}')
+  fi
+  in_agent=""
+  private=""
+  for k in "${keys[@]}"; do
+    blob=$(awk '{print $2}' <<<"$k")
+    if grep -qxF -- "$blob" <<<"$agent_keys"; then
+      in_agent=1
+    fi
+    for pub in ~/.ssh/*.pub; do
+      if [ -f "${pub%.pub}" ] && [ "$(awk '{print $2}' "$pub")" = "$blob" ]; then
+        private=${pub%.pub}
+      fi
+    done
+  done
+  if [ -z "$in_agent" ]; then
+    if [ "$agent_rc" -eq 2 ]; then
+      die "no ssh-agent is running; start one, add your key with ssh-add and run init again"
+    fi
+    [ -n "$private" ] || die "add your key to ssh-agent with ssh-add and run init again"
+    gum confirm "Your key is not in ssh-agent, which the install and the server need. Add $private now?" ||
+      die "add your key with 'ssh-add $private' and run init again"
+    ssh-add "$private" || die "could not add $private to ssh-agent"
+  fi
 fi
 
 if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
@@ -285,7 +318,7 @@ EOF
 
 git init -q -b main
 git add -A
-git commit -q -m "dev server: initial configuration"
+git -c commit.gpgsign=false commit -q -m "dev server: initial configuration"
 info "wrote configuration.nix and disko.nix"
 
 if [ "$dry_run" -eq 1 ]; then
@@ -325,7 +358,7 @@ if ! cat "$extra/known_hosts" >>~/.ssh/known_hosts 2>/dev/null; then
 fi
 
 git add hardware-configuration.nix
-git commit -q -m "dev server: hardware configuration"
+git -c commit.gpgsign=false commit -q -m "dev server: hardware configuration"
 
 remote=(ssh -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile="$extra/known_hosts" -o HostKeyAlias="$hostname" "$username@$host")
 info "waiting for $hostname to boot"

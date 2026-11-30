@@ -1,48 +1,194 @@
 # nix-dev-server
 
-Reusable NixOS modules and home-manager bundles for a bitcoin developer
-workstation. Curated dev tooling, guix, sshd with SSH and GPG agent
-forwarding, rootless docker, an opinionated tmux/starship/git setup,
-a nixvim editor, and a cross-platform Bitcoin Core dev-shell.
+NixOS modules and an installer for Bitcoin developer servers on Hetzner
+bare metal.
 
-## Status
+Status: alpha. The module options may change.
 
-Alpha. The public API may change.
+## Contents
 
-## What it provides
+| Output | Description |
+|---|---|
+| `packages.<system>.init` | Interactive installer. Runs on the developer's laptop. |
+| `nixosModules.default` | Workstation preset with home-manager and nixvim. |
+| `nixosModules.workstation` | Workstation preset without home-manager. |
+| `nixosModules.hetzner-bare-metal` | Bootloader and networking settings for Hetzner bare metal. |
+| `homeModules.nixvim` | nixvim editor configuration. |
+| `devShells.<system>.bitcoin-core` | Bitcoin Core development shell (`x86_64-linux`, `aarch64-darwin`). |
+| `templates.default` | Server repository scaffold, used by `init`. |
+| `templates.bitcoin-core` | Bitcoin Core dev-shell scaffold. |
 
-- `nixosModules.default` — the workstation preset plus home-manager,
-  with nixvim for the developer user.
-- `nixosModules.workstation` — the bare workstation preset. Typed
-  options (`services.workstation.user`, `timeZone`, `locale`,
-  `extraPackages`), curated dev tools, git/tmux/starship/direnv/zoxide,
-  agent forwarding, mosh, guix, zram + earlyoom, nix store cleanup,
-  sshd hardening, rootless docker. No home-manager wiring.
-- `nixosModules.hetzner-bare-metal` — bootloader and `network-online`
-  workarounds for Hetzner bare metal.
-- `homeModules.nixvim` — the nixvim editor.
-- `devShells.<system>.bitcoin-core` — Bitcoin Core development
-  environment. Available on `x86_64-linux` and `aarch64-darwin`.
-- `templates.default` — workstation deployment scaffold.
-- `templates.bitcoin-core` — Bitcoin Core dev-shell scaffold (flake +
-  .envrc + justfile).
+The workstation preset provides:
+- **Tools:** compilers, debuggers, `gh`, `claude-code`, `codex` and similar developer tools.
+- **Shell setup:** git, tmux, starship, direnv and zoxide.
+- **Services:** guix, mosh and rootless docker.
+- **Memory:** zram with earlyoom.
+- **Housekeeping:** automatic nix store cleanup.
+- **SSH:** a hardened sshd with SSH and GPG agent forwarding.
 
-## Quick start
+## Onboarding a developer
 
-Add `nix-dev-server` to your flake inputs:
+### Requirements
 
-```nix
-inputs = {
-  nixpkgs.url    = "github:NixOS/nixpkgs/nixos-unstable";
-  disko.url      = "github:nix-community/disko";
-  disko.inputs.nixpkgs.follows = "nixpkgs";
-  nix-dev-server.url = "github:2140-dev/nix-dev-server";
-  nix-dev-server.inputs.nixpkgs.follows = "nixpkgs";
-};
+| Who | Needs |
+|---|---|
+| Admin | Hetzner Robot access to the server. |
+| Developer | macOS or Linux laptop. |
+| | Nix with flakes enabled. |
+| | An SSH key loaded in `ssh-agent`. |
+| | Optional: a GPG key and a graphical pinentry, for commit signing on the server. See [Commit signing](#commit-signing). |
+
+Nothing is built on the laptop. The system is built on the server.
+
+### 1. Admin: boot the rescue system
+
+1. In Robot, open the server.
+2. **Rescue** tab: choose Linux, 64 bit, select the developer's SSH key and activate.
+   - Add the key under **Key Management** first if it is not listed.
+   - If no key is selected, the rescue system only accepts a password and `init` cannot log in.
+3. **Reset** tab: run an automatic hardware reset. Rescue only takes effect on the next boot.
+4. Send the developer the server's IP address.
+
+### 2. Developer: check the laptop
+
+```
+nix --version
+nix run nixpkgs#hello      # fails if flakes are not enabled
+ssh-add -l                 # lists the key given to the admin
+ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@<ip> true
 ```
 
-Import `nixosModules.default` (and an env preset, if applicable):
+If flakes are not enabled, add this line to `~/.config/nix/nix.conf`:
+```
+experimental-features = nix-command flakes
+```
 
+### 3. Developer: run the installer
+
+Run it from a new, empty directory:
+```
+mkdir ~/dev-server && cd ~/dev-server
+nix run github:2140-dev/nix-dev-server#init
+```
+
+The installer asks for the following:
+
+| Prompt | Default |
+|---|---|
+| Server IP | — |
+| Disk layout | Smallest disk for `/`, others mounted at `/data`, `/data2`, ... |
+| Hostname | `<laptop user>-dev` |
+| Username on the server | Laptop username |
+| Git name and email | `git config --global user.name` / `user.email` |
+| GPG signing key | Secret keys from `gpg --list-secret-keys`, or "don't sign" |
+| Time zone | Laptop time zone |
+| Locale | `en_US.UTF-8` |
+
+The installer takes the server's SSH keys from the rescue login. It keeps only the keys that are also on the laptop, and shows them before any changes are made.
+
+The installer then:
+1. Writes `configuration.nix` and `disko.nix` and commits them to the current directory.
+2. Asks for confirmation, then erases all listed disks and installs NixOS with `nixos-anywhere`. This takes about 15 minutes.
+3. Adds the server's host key to `~/.ssh/known_hosts`.
+4. Commits the generated `hardware-configuration.nix`.
+5. Imports and trusts the GPG public key on the server, if one was selected.
+6. Copies the repository to `~/dev-server` on the server.
+7. Offers to add a `Host` entry to `~/.ssh/config`.
+
+The installer creates nothing outside the laptop and the server.
+
+`init --dry-run` stops after step 1, before anything is installed.
+
+### 4. Developer: connect
+
+```
+ssh <hostname>
+```
+
+If the installer did not add the `Host` entry (for example because `~/.ssh/config` is read-only), add it by hand:
+
+```
+Host <hostname>
+  HostName <ip>
+  User <user>
+  HostKeyAlias <hostname>
+  ForwardAgent yes
+  RemoteForward /run/user/<uid>/gnupg/S.gpg-agent <agent-extra-socket>
+  ExitOnForwardFailure yes
+```
+
+| Placeholder | Value |
+|---|---|
+| `<uid>` | Output of `id -u` on the server (usually `1000`). |
+| `<agent-extra-socket>` | Output of `gpgconf --list-dirs agent-extra-socket` on the laptop. |
+
+The `RemoteForward` line is only needed for commit signing.
+
+## Daily use
+
+The server's configuration is in `~/dev-server` on the server.
+
+| Task | Command (in `~/dev-server`) |
+|---|---|
+| Apply a configuration change | `sudo nixos-rebuild switch --flake .#workstation` |
+| Update nix-dev-server and nixpkgs | `nix flake update`, then apply |
+| Roll back | `sudo nixos-rebuild switch --rollback` |
+| Add an SSH key | Add it to `services.workstation.user.sshKeys`, then apply |
+| Add packages | Add them to `services.workstation.extraPackages`, then apply |
+
+Commit changes to the repository. Pushing it to a remote is optional.
+
+### Commit signing
+
+Signing on the server uses the GPG agent on the laptop, forwarded over SSH. Private keys never leave the laptop.
+
+Laptop setup:
+1. **Install a graphical pinentry.** A terminal pinentry cannot prompt for requests that arrive from the server.
+   - macOS: `brew install pinentry-mac`
+   - Linux: `pinentry-gnome3` or `pinentry-qt`
+2. **Point gpg-agent at it** in `~/.gnupg/gpg-agent.conf`:
+   ```
+   pinentry-program /opt/homebrew/bin/pinentry-mac
+   default-cache-ttl 3600
+   max-cache-ttl 28800
+   ```
+   On Intel Macs the path is `/usr/local/bin/pinentry-mac`.
+3. **Set `GPG_TTY` for local signing** in the shell config:
+   - zsh or bash: `export GPG_TTY=$(tty)`
+   - fish: `set -gx GPG_TTY (tty)`
+4. **Restart the agent:** `gpgconf --kill gpg-agent`
+
+Check that signing works, on the server:
+```
+cd ~/dev-server
+git commit --allow-empty -m test
+git log --show-signature -1     # expect: Good signature ... [ultimate]
+```
+
+Do not run `gpgconf --kill all` on the server. The agent socket there belongs to the laptop's agent.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `could not log in to root@<ip> with your SSH key` | Rescue activated without the developer's key, the server not reset, or the key not offered by `ssh`. | Re-activate rescue with the key and reset. Check `ssh -v root@<ip> true 2>&1 \| grep Offering`. |
+| `no ssh-agent is running` | No agent on the laptop. | `eval "$(ssh-agent)"`, then `ssh-add <key>`. |
+| `run in an empty directory` | Leftovers from an earlier run. | Use a new directory. If the current directory was deleted, `cd ~` first. |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` on a manual `ssh` | The server was reinstalled or is in rescue. | `ssh-keygen -R <ip>`. The installer itself ignores old entries. |
+| `gpg: signing failed: Inappropriate ioctl for device` | gpg-agent cannot show a passphrase prompt. | Signing on the laptop: set `GPG_TTY`. Signing on the server: install a graphical pinentry on the laptop. See [Commit signing](#commit-signing). |
+| `gpg: signing failed: No agent running` on the server | Connected without the `RemoteForward` line. | Use the `Host` entry above and reconnect. |
+| `Permission denied (publickey)` after install | The key on the server is not one the laptop holds. | Boot rescue and run `init` again. |
+| `missing or unsuitable terminal` | The server lacks the terminal's terminfo (e.g. Ghostty). | `TERM=xterm-256color ssh <hostname>` |
+
+## Using the modules directly
+
+`init` generates a repository like `templates.default`. To write one by hand:
+```
+nix flake init -t github:2140-dev/nix-dev-server
+```
+Then fill in the `FIXME`s.
+
+Minimal configuration:
 ```nix
 {
   imports = [
@@ -50,61 +196,41 @@ Import `nixosModules.default` (and an env preset, if applicable):
     nix-dev-server.nixosModules.hetzner-bare-metal
   ];
 
-  # claude-code is unfree.
-  nixpkgs.config.allowUnfree = true;
+  nixpkgs.config.allowUnfree = true; # claude-code, codex
 
   services.workstation = {
     enable = true;
-    user = {
-      name = "alice";
-      sshKeys = [
-        "ssh-ed25519 AAAA... alice@laptop"
-      ];
-    };
+    user.name = "alice";
+    user.sshKeys = [ "ssh-ed25519 AAAA... alice@laptop" ];
   };
 }
 ```
 
-That's the whole deployment: dev tools, shell setup, guix, sshd,
-docker, and nixvim wired for `alice`. Set the
-developer's git identity per user with
-`home-manager.users.alice.programs.git` (see the template).
-
-## Onboarding a developer
-
-Admin, once per machine: order the server, boot it into the Hetzner
-rescue system with the developer's SSH key, and send them its IP.
-
-Developer, from their laptop:
-
-```
-mkdir dev-server && cd dev-server
-nix run github:2140-dev/nix-dev-server#init
+Make `nixpkgs` and `disko` follow `nix-dev-server`, so the system uses the versions this library is tested against:
+```nix
+inputs = {
+  nix-dev-server.url = "github:2140-dev/nix-dev-server";
+  nixpkgs.follows = "nix-dev-server/nixpkgs";
+  disko.follows = "nix-dev-server/disko";
+};
 ```
 
-`init` reads the disks, CPU and RAM from the rescue system and proposes
-a layout (the smallest disk for the system, any others as `/data`,
-`/data2`, ...). It asks for the hostname, username, SSH keys, git
-identity, signing key and time zone, offering defaults from the laptop. It then writes and commits
-`configuration.nix` and `disko.nix` to a local git repository, installs
-NixOS with `nixos-anywhere`, copies the repository to `~/dev-server` on
-the server, imports the GPG key there and adds a `Host` entry with agent forwarding to `~/.ssh/config`. It creates
-nothing remotely; `init --dry-run` stops after writing the files.
+### Options
 
-The developer applies changes, including library updates from `nix
-flake update`, with `sudo nixos-rebuild switch --flake .#workstation`
-in `~/dev-server` on the server.
+| Option | Type | Default |
+|---|---|---|
+| `services.workstation.enable` | bool | `false` |
+| `services.workstation.user.name` | string | — |
+| `services.workstation.user.sshKeys` | list of strings | `[ ]` |
+| `services.workstation.timeZone` | string | `"UTC"` |
+| `services.workstation.locale` | string | `"en_US.UTF-8"` |
+| `services.workstation.extraPackages` | list of packages | `[ ]` |
 
-To set things up by hand instead, use `nix flake init -t
-github:2140-dev/nix-dev-server` and fill in the `FIXME`s.
+The developer's git identity is set with `home-manager.users.<name>.programs.git`. See `templates/default/configuration.nix`.
 
-## Bring your own home-manager
+### Without the bundled home-manager
 
-If you manage home-manager out of band (or want a different
-per-developer configuration), use `nixosModules.workstation` instead.
-The preset asserts nothing about home-manager and leaves user-level
-configuration to you.
-
+`nixosModules.workstation` is the same preset without home-manager or nixvim:
 ```nix
 {
   imports = [
@@ -115,52 +241,48 @@ configuration to you.
   services.workstation = {
     enable = true;
     user.name = "alice";
-    user.sshKeys = [ ... ];
   };
 
   home-manager.users.alice = {
-    # your own composition — e.g. nix-dev-server.homeModules.nixvim
-    # or roll your own.
+    imports = [ nix-dev-server.homeModules.nixvim ];
+    home.stateVersion = "25.05";
   };
 }
 ```
 
-## Bitcoin Core dev-shell
+## Bitcoin Core dev shell
 
-Use the dev-shell directly without setting up a workstation:
-
-```bash
-# in your bitcoin clone:
+In a Bitcoin Core checkout:
+```
 echo "use flake github:2140-dev/nix-dev-server#bitcoin-core" > .envrc
 direnv allow
 ```
 
-Or scaffold a local flake (with a pinnable `flake.lock`) and a Bitcoin
-Core build justfile:
-
+Or scaffold a local flake, which pins its own `flake.lock`, plus a justfile:
 ```
 nix flake init -t github:2140-dev/nix-dev-server#bitcoin-core
 direnv allow
 just --list
 ```
 
-The shell ships clang+mold, cmake+ninja, gdb, the python deps used by
-the functional tests, and (on Linux) bcc/bpftrace/systemtap for the
-USDT test runner.
+The shell includes:
+- clang with mold, cmake and ninja
+- gdb
+- the Python dependencies for the functional tests
+- on Linux, bcc, bpftrace and systemtap for the USDT tests
 
-## Tests
+## Development
 
 ```
 nix flake check
 ```
 
-runs `workstation-vm`: boots a NixOS VM with `nixosModules.default`
-and asserts the developer user has the expected groups, the core
-services (sshd, guix, earlyoom, nix-gc) come up, agent forwarding is
-set up, and home-manager installs nvim.
+| Check | Description |
+|---|---|
+| `workstation-vm` | Boots `nixosModules.default` in a VM and checks the user, services, agent forwarding setup and home-manager. |
+| `init` | Builds the installer. `shellcheck` runs as part of the build. |
 
-CI also builds `nixosConfigurations.template`, the deployment template
-evaluated against the current checkout.
+CI also evaluates `nixosConfigurations.template`, the scaffold built against the current checkout.
 
 ## License
 
