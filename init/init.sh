@@ -67,6 +67,8 @@ done
 echo "mem $(awk '/MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo)"
 echo "cpu $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')"
 echo "cores $(nproc)"
+cat ~/.ssh/authorized_keys "/etc/ssh/authorized_keys.d/$(id -un)" 2>/dev/null |
+  awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { $1 = $1; print "key", substr($0, index($0, $i)); break } }'
 EOF
   ) && break
   gum log --level error "could not log in to $target; check the address and that it is in rescue mode"
@@ -77,6 +79,28 @@ mapfile -t disks < <(awk '$1 == "disk" {print $2, $3, $4}' <<<"$probe" | sort -n
 mem=$(awk '$1 == "mem" {print $2}' <<<"$probe")
 cpu=$(awk '$1 == "cpu" {$1 = ""; print substr($0, 2)}' <<<"$probe")
 cores=$(awk '$1 == "cores" {print $2}' <<<"$probe")
+
+# The keys that just logged in to the rescue system, narrowed to the ones
+# this laptop holds.
+mapfile -t server_keys < <(awk '$1 == "key" {print substr($0, 5)}' <<<"$probe")
+local_keys=$({
+  cat ~/.ssh/*.pub
+  ssh-add -L
+} 2>/dev/null | awk '{print $2}')
+keys=()
+for k in "${server_keys[@]}"; do
+  grep -qxF -- "$(awk '{print $2}' <<<"$k")" <<<"$local_keys" && keys+=("$k")
+done
+if [ "${#keys[@]}" -eq 0 ]; then
+  keys=("${server_keys[@]}")
+fi
+if [ "${#keys[@]}" -eq 0 ]; then
+  keys=("$(ask "SSH public key" "" '^(ssh-|ecdsa-|sk-)' "paste a public key (ssh-ed25519 AAAA...)")")
+fi
+key_list=""
+for k in "${keys[@]}"; do
+  key_list+="key    $(ssh-keygen -lf - <<<"$k" | awk '{print $2}') $(awk '{print $3}' <<<"$k")"$'\n'
+done
 
 human() { numfmt --to=si --suffix=B "$1"; }
 device() {
@@ -101,7 +125,7 @@ for i in "${!disks[@]}"; do
   layout+=$(printf '%-6s %-8s %s' "${mounts[$i]}" "$(human "$size")" "${id:-$name}")$'\n'
 done
 gum style --border rounded --padding "0 1" \
-  "$cpu, $cores threads, ${mem} GB RAM" "" "$layout"
+  "$cpu, $cores threads, ${mem} GB RAM" "" "$layout" "$key_list"
 
 if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
   if gum confirm "Use only the system disk and leave the others untouched?"; then
@@ -117,23 +141,6 @@ hostname=$(ask "Hostname" "$(id -un)-dev" '^[a-z0-9][a-z0-9-]*$' \
   "hostname: lowercase letters, digits and dashes")
 username=$(ask "Username on the server" "$(id -un)" '^[a-z_][a-z0-9_-]*$' \
   "username: lowercase letters, digits, _ and -")
-
-key_options=()
-while IFS= read -r line; do
-  fp=$(ssh-keygen -lf - <<<"$line" | awk '{print $2}')
-  key_options+=("$(awk '{print $1, $3}' <<<"$line") ${fp:7:12}|$line")
-done < <({
-  cat ~/.ssh/*.pub 2>/dev/null
-  ssh-add -L 2>/dev/null
-} | grep -E '^(ssh-|ecdsa-|sk-)' | sort -u -k2,2)
-keys=()
-if [ "${#key_options[@]}" -gt 0 ]; then
-  mapfile -t keys < <(gum choose --no-limit --label-delimiter "|" \
-    --header "SSH keys to log in with" "${key_options[@]}")
-fi
-if [ "${#keys[@]}" -eq 0 ]; then
-  keys=("$(ask "SSH public key" "" '^(ssh-|ecdsa-|sk-)' "paste a public key (ssh-ed25519 AAAA...)")")
-fi
 
 git_name=$(ask "Git name" "$(git config --global user.name || true)")
 git_email=$(ask "Git email" "$(git config --global user.email || true)")
