@@ -42,6 +42,9 @@ pkgs.testers.runNixOSTest {
     machine.succeed("git config --system gpg.program | xargs cat | grep -q -- --no-autostart")
     machine.succeed("test -f /etc/ssh/sshrc")
 
+    # Terminfo for less common terminals (e.g. Ghostty).
+    machine.succeed("infocmp xterm-ghostty")
+
     # home-manager activated and nixvim is the user's editor.
     machine.wait_for_unit("home-manager-alice.service")
     machine.succeed("su - alice -c 'command -v nvim'")
