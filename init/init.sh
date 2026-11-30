@@ -42,7 +42,7 @@ ask() {
 [ -z "$(ls -A .)" ] || die "run in an empty directory"
 command -v git >/dev/null || die "git is required"
 
-ssh_rescue=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
+ssh_rescue=(-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10)
 
 # Server
 target=""
@@ -71,7 +71,7 @@ cat ~/.ssh/authorized_keys "/etc/ssh/authorized_keys.d/$(id -un)" 2>/dev/null |
   awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { $1 = $1; print "key", substr($0, index($0, $i)); break } }'
 EOF
   ) && break
-  gum log --level error "could not log in to $target; check the address and that it is in rescue mode"
+  gum log --level error "could not log in to $target with your SSH key; check the address and that rescue was activated with your key"
 done
 
 mapfile -t disks < <(awk '$1 == "disk" {print $2, $3, $4}' <<<"$probe" | sort -n -k1,1 -k2,2)
