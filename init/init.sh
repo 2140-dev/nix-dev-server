@@ -84,9 +84,9 @@ cores=$(awk '$1 == "cores" {print $2}' <<<"$probe")
 # this laptop holds.
 mapfile -t server_keys < <(awk '$1 == "key" {print substr($0, 5)}' <<<"$probe")
 local_keys=$({
-  cat ~/.ssh/*.pub
-  ssh-add -L
-} 2>/dev/null | awk '{print $2}')
+  cat ~/.ssh/*.pub 2>/dev/null || true
+  ssh-add -L 2>/dev/null || true
+} | awk '{print $2}')
 keys=()
 for k in "${server_keys[@]}"; do
   grep -qxF -- "$(awk '{print $2}' <<<"$k")" <<<"$local_keys" && keys+=("$k")
@@ -135,6 +135,39 @@ gum style --border rounded --padding "0 1" \
 if [ -z "$held" ] && ! gum confirm --default=false \
   "None of these keys are on this laptop; you may not be able to log in after the install. Continue?"; then
   die "load your key into ssh-agent or ~/.ssh and run init again"
+fi
+
+# Logging in after the install and forwarding to the server both need the
+# key in ssh-agent.
+if [ -n "$held" ]; then
+  agent_rc=0
+  ssh-add -l >/dev/null 2>&1 || agent_rc=$?
+  agent_keys=""
+  if [ "$agent_rc" -eq 0 ]; then
+    agent_keys=$(ssh-add -L | awk '{print $2}')
+  fi
+  in_agent=""
+  private=""
+  for k in "${keys[@]}"; do
+    blob=$(awk '{print $2}' <<<"$k")
+    if grep -qxF -- "$blob" <<<"$agent_keys"; then
+      in_agent=1
+    fi
+    for pub in ~/.ssh/*.pub; do
+      if [ -f "${pub%.pub}" ] && [ "$(awk '{print $2}' "$pub")" = "$blob" ]; then
+        private=${pub%.pub}
+      fi
+    done
+  done
+  if [ -z "$in_agent" ]; then
+    if [ "$agent_rc" -eq 2 ]; then
+      die "no ssh-agent is running; start one, add your key with ssh-add and run init again"
+    fi
+    [ -n "$private" ] || die "add your key to ssh-agent with ssh-add and run init again"
+    gum confirm "Your key is not in ssh-agent, which the install and the server need. Add $private now?" ||
+      die "add your key with 'ssh-add $private' and run init again"
+    ssh-add "$private" || die "could not add $private to ssh-agent"
+  fi
 fi
 
 if [ "${#disks[@]}" -gt 1 ] && ! gum confirm "Use this disk layout?"; then
