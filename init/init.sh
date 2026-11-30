@@ -285,7 +285,7 @@ EOF
 
 git init -q -b main
 git add -A
-git commit -q -m "dev server: initial configuration"
+git -c commit.gpgsign=false commit -q -m "dev server: initial configuration"
 info "wrote configuration.nix and disko.nix"
 
 if [ "$dry_run" -eq 1 ]; then
@@ -325,7 +325,7 @@ if ! cat "$extra/known_hosts" >>~/.ssh/known_hosts 2>/dev/null; then
 fi
 
 git add hardware-configuration.nix
-git commit -q -m "dev server: hardware configuration"
+git -c commit.gpgsign=false commit -q -m "dev server: hardware configuration"
 
 remote=(ssh -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile="$extra/known_hosts" -o HostKeyAlias="$hostname" "$username@$host")
 info "waiting for $hostname to boot"
